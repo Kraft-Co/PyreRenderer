@@ -48,11 +48,17 @@ public:
     MeshHandle createMesh(std::span<const Vertex> vertices, std::span<const std::uint32_t> indices);
     Bounds meshBounds(MeshHandle mesh) const;
 
+    /// Loads a PNG or JPEG file. A file that cannot be read gives a pink placeholder.
+    TextureHandle loadTexture(const std::string& utf8Path, ColorSpace space = ColorSpace::SRGB);
+    /// `rgba` holds width * height pixels, top row first.
+    TextureHandle createTexture(int width, int height, const std::uint8_t* rgba,
+                                ColorSpace space = ColorSpace::SRGB);
     MaterialHandle createMaterial(const MaterialDesc& desc);
     void updateMaterial(MaterialHandle material, const MaterialDesc& desc);
 
     void destroy(MeshHandle mesh);
     void destroy(MaterialHandle material);
+    void destroy(TextureHandle texture);
 
     /// Draws into the framebuffer that is bound when called. Changes OpenGL state.
     void render(const Scene& scene, const Camera& camera);

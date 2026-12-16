@@ -57,6 +57,10 @@ struct Renderer::Impl {
     Pool<MaterialDesc> materials;
     Pool<gfx::Texture> textures;
     MaterialDesc defaultMaterial;
+    gfx::Texture white, flatNormal, pink;
+    gfx::Texture lightData;
+    std::vector<float> lightTexels;
+    int lightCount = 0;
 
     gfx::VertexArray emptyVao;
     gfx::Program sceneProgram, composeProgram;
@@ -79,6 +83,12 @@ struct Renderer::Impl {
     MeshHandle upload(const asset::Model& model);
     GpuPrimitive uploadPrimitive(const asset::Primitive& p);
     void destroyMesh(std::uint32_t id);
+    void createFallbackTextures();
+    gfx::Texture uploadImage(const std::uint8_t* rgba, int width, int height, ColorSpace space,
+                             const asset::TextureRef& sampler);
+    std::uint32_t loadModelTexture(const asset::Model& model, const asset::TextureRef& ref, ColorSpace space);
+    void bindMaterial(const MaterialDesc& mat);
+    void uploadLights(const Scene& scene);
     void collectDraws(const Scene& scene, const Camera& camera);
     void renderFrame(const Scene& scene, const Camera& camera, const gfx::Framebuffer* target,
                      std::uint32_t external);

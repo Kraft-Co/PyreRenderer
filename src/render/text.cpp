@@ -75,12 +75,12 @@ void Renderer::Impl::drawText(int x, int y, const std::string& text, int pixelSi
     gfx::useProgram(textProgram);
     gfx::setVec2(textProgram, "uScreen", static_cast<float>(width), static_cast<float>(height));
     const auto count = static_cast<std::uint32_t>(v.size() / 4 * 6);
-    const float shadow[4] = {0, 0, 0, 1}, white[4] = {1, 1, 1, 1};
+    const float shadow[4] = {0, 0, 0, 1}, textColor[4] = {1, 1, 1, 1};
     gfx::setVec2(textProgram, "uOffset", s, s);
     gfx::setVec4(textProgram, "uColor", shadow);
     gfx::drawIndexed(textVao, count);
     gfx::setVec2(textProgram, "uOffset", 0, 0);
-    gfx::setVec4(textProgram, "uColor", white);
+    gfx::setVec4(textProgram, "uColor", textColor);
     gfx::drawIndexed(textVao, count);
 }
 

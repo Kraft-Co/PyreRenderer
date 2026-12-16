@@ -1,0 +1,127 @@
+#pragma once
+// Forward PBR: the glTF 2.0 metallic/roughness model.
+
+namespace pyre::shaders {
+
+inline constexpr const char* kSceneFS = R"glsl(
+in vec3 vWorld;
+in vec3 vNormal;
+in vec4 vTangent;
+in vec2 vUV;
+in vec4 vColor;
+
+uniform sampler2D uBaseColorMap;
+uniform sampler2D uMetalRoughMap;
+uniform sampler2D uNormalMap;
+uniform sampler2D uOcclusionMap;
+uniform sampler2D uEmissiveMap;
+uniform sampler2D uLightData;   // four texels per point or spot light
+
+uniform vec4 uBaseColor;
+uniform vec4 uMaterial;         // metallic, roughness, normal scale, occlusion strength
+uniform vec3 uEmissive;
+uniform float uAlphaCutoff;     // negative when not alpha tested
+uniform int uHasNormalMap;
+
+uniform vec3 uCameraPos;
+uniform int uSunCount;
+uniform vec3 uSunDirection[4];
+uniform vec3 uSunColor[4];
+uniform int uLightCount;
+uniform vec3 uAmbient;
+
+out vec4 oColor;
+
+const float PI = 3.14159265359;
+
+struct Surface {
+    vec3 N, V, diffuse, f0;
+    float alpha, roughness, NdotV;
+};
+
+// GGX distribution, height-correlated Smith visibility and Schlick Fresnel.
+vec3 brdf(Surface s, vec3 L, vec3 radiance) {
+    float NdotL = dot(s.N, L);
+    if (NdotL <= 0.0) return vec3(0.0);
+    vec3 H = normalize(L + s.V);
+    float NdotH = clamp(dot(s.N, H), 0.0, 1.0);
+    float VdotH = clamp(dot(s.V, H), 0.0, 1.0);
+    float a2 = s.alpha * s.alpha;
+    float d = NdotH * NdotH * (a2 - 1.0) + 1.0;
+    float D = a2 / (PI * d * d);
+    float gv = NdotL * sqrt(s.NdotV * s.NdotV * (1.0 - a2) + a2);
+    float gl = s.NdotV * sqrt(NdotL * NdotL * (1.0 - a2) + a2);
+    float Vis = 0.5 / max(gv + gl, 1e-5);
+    vec3 F = s.f0 + (1.0 - s.f0) * pow(1.0 - VdotH, 5.0);
+    return ((1.0 - F) * s.diffuse / PI + F * D * Vis) * radiance * NdotL;
+}
+
+vec3 punctualLight(Surface s, int index) {
+    int x = (index % 256) * 4;
+    int y = index / 256;
+    vec4 positionRange = texelFetch(uLightData, ivec2(x, y), 0);
+    vec3 toLight = positionRange.xyz - vWorld;
+    float dist2 = dot(toLight, toLight);
+    float range2 = positionRange.w * positionRange.w;
+    if (dist2 >= range2) return vec3(0.0);
+    vec4 colorType = texelFetch(uLightData, ivec2(x + 1, y), 0);
+    vec3 L = toLight * inversesqrt(max(dist2, 1e-8));
+    float ratio = dist2 / range2;
+    float window = clamp(1.0 - ratio * ratio, 0.0, 1.0);
+    float attenuation = window * window / max(dist2, 0.01);
+    if (colorType.w > 0.5) {
+        vec3 direction = texelFetch(uLightData, ivec2(x + 2, y), 0).xyz;
+        vec2 cone = texelFetch(uLightData, ivec2(x + 3, y), 0).xy;
+        float c = clamp((dot(-L, direction) - cone.x) * cone.y, 0.0, 1.0);
+        attenuation *= c * c;
+    }
+    if (attenuation <= 0.0) return vec3(0.0);
+    return brdf(s, L, colorType.rgb * attenuation);
+}
+
+void main() {
+    vec4 base = uBaseColor * vColor * texture(uBaseColorMap, vUV);
+    if (base.a < uAlphaCutoff) discard;
+
+    vec3 geometric = normalize(gl_FrontFacing ? vNormal : -vNormal);
+    vec3 N = geometric;
+    // Sampled outside the branch so that mip selection stays well defined.
+    vec3 mapped = texture(uNormalMap, vUV).xyz * 2.0 - 1.0;
+    if (uHasNormalMap != 0) {
+        vec3 T = vTangent.xyz - geometric * dot(geometric, vTangent.xyz);
+        if (dot(T, T) > 1e-10) {
+            T = normalize(T);
+            vec3 B = cross(geometric, T) * vTangent.w * (gl_FrontFacing ? 1.0 : -1.0);
+            if (!gl_FrontFacing) T = -T;
+            mapped.xy *= uMaterial.z;
+            N = normalize(mat3(T, B, geometric) * mapped);
+        }
+    }
+
+    vec3 mr = texture(uMetalRoughMap, vUV).rgb;
+    float metallic = clamp(uMaterial.x * mr.b, 0.0, 1.0);
+    float roughness = clamp(uMaterial.y * mr.g, 0.045, 1.0);
+    // Widen very sharp highlights where the normal changes quickly across a pixel.
+    vec3 dnx = dFdx(N), dny = dFdy(N);
+    roughness = sqrt(min(roughness * roughness + min(0.25 * (dot(dnx, dnx) + dot(dny, dny)), 0.18), 1.0));
+
+    Surface s;
+    s.N = N;
+    s.V = normalize(uCameraPos - vWorld);
+    s.NdotV = max(dot(N, s.V), 1e-4);
+    s.roughness = roughness;
+    s.alpha = roughness * roughness;
+    s.f0 = mix(vec3(0.04), base.rgb, metallic);
+    s.diffuse = base.rgb * (1.0 - metallic);
+    float occlusion = 1.0 + uMaterial.w * (texture(uOcclusionMap, vUV).r - 1.0);
+
+    vec3 color = vec3(0.0);
+    for (int i = 0; i < uSunCount; ++i) color += brdf(s, -uSunDirection[i], uSunColor[i]);
+    for (int i = 0; i < uLightCount; ++i) color += punctualLight(s, i);
+    color += uAmbient * (s.diffuse + s.f0 * 0.5) * occlusion;
+    color += uEmissive * texture(uEmissiveMap, vUV).rgb;
+    oColor = vec4(color, base.a);
+}
+)glsl";
+
+} // namespace pyre::shaders

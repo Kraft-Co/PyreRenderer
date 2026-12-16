@@ -37,26 +37,6 @@ void main() {
 }
 )glsl";
 
-inline constexpr const char* kSceneFS = R"glsl(
-in vec3 vWorld;
-in vec3 vNormal;
-in vec4 vTangent;
-in vec2 vUV;
-in vec4 vColor;
-uniform vec4 uBaseColor;
-uniform vec3 uCameraPos;
-uniform vec3 uSunDirection;
-uniform vec3 uSunColor;
-uniform vec3 uAmbient;
-out vec4 oColor;
-void main() {
-    vec3 N = normalize(gl_FrontFacing ? vNormal : -vNormal);
-    vec4 base = uBaseColor * vColor;
-    float diffuse = max(dot(N, -uSunDirection), 0.0);
-    oColor = vec4(base.rgb * (uAmbient + uSunColor * diffuse / 3.14159265), base.a);
-}
-)glsl";
-
 inline constexpr const char* kComposeFS = R"glsl(
 in vec2 vUV;
 uniform sampler2D uScene;

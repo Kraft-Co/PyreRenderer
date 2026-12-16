@@ -3,9 +3,14 @@
 #include <algorithm>
 #include <cctype>
 #include <chrono>
+#include <cmath>
+#include <map>
 
+#include "core/file.h"
 #include "core/log.h"
+#include "image/image.h"
 #include "image/png_write.h"
+#include "render/scene_shader.h"
 #include "render/shaders.h"
 
 namespace pyre {
@@ -68,9 +73,86 @@ GpuPrimitive Renderer::Impl::uploadPrimitive(const asset::Primitive& p) {
     return g;
 }
 
+void Renderer::Impl::createFallbackTextures() {
+    const asset::TextureRef sampler;
+    const std::uint8_t w[4] = {255, 255, 255, 255}, n[4] = {128, 128, 255, 255};
+    white = uploadImage(w, 1, 1, ColorSpace::Linear, sampler);
+    flatNormal = uploadImage(n, 1, 1, ColorSpace::Linear, sampler);
+    const std::uint8_t p[4] = {255, 0, 220, 255};
+    pink = uploadImage(p, 1, 1, ColorSpace::SRGB, sampler);
+}
+
+gfx::Texture Renderer::Impl::uploadImage(const std::uint8_t* rgba, int w, int h, ColorSpace space,
+                                         const asset::TextureRef& sampler) {
+    gfx::TextureDesc d;
+    d.width = w;
+    d.height = h;
+    d.format = space == ColorSpace::SRGB ? gfx::Format::SRGB8A8 : gfx::Format::RGBA8;
+    d.mips = sampler.nearest ? 1 : 0;
+    d.filter = sampler.nearest ? gfx::Filter::Nearest : gfx::Filter::Trilinear;
+    const auto wrap = [](bool repeat, bool mirror) {
+        return mirror ? gfx::Wrap::Mirror : repeat ? gfx::Wrap::Repeat : gfx::Wrap::Clamp;
+    };
+    d.wrapS = wrap(sampler.repeatS, sampler.mirrorS);
+    d.wrapT = wrap(sampler.repeatT, sampler.mirrorT);
+    d.anisotropy = 8.0f;
+    gfx::Texture t = gfx::createTexture(d, rgba);
+    if (t.mips > 1) gfx::generateMips(t);
+    return t;
+}
+
+std::uint32_t Renderer::Impl::loadModelTexture(const asset::Model& model, const asset::TextureRef& ref,
+                                               ColorSpace space) {
+    if (!ref.valid() || static_cast<std::size_t>(ref.image) >= model.images.size()) return 0;
+    const asset::ImageSource& source = model.images[static_cast<std::size_t>(ref.image)];
+    std::vector<std::uint8_t> file;
+    std::string error;
+    image::Image img;
+    bool loadedOk = !source.path.empty() ? detail::readFile(source.path, file, error, std::size_t{256} << 20) : true;
+    const std::vector<std::uint8_t>& bytes = source.path.empty() ? source.bytes : file;
+    loadedOk = loadedOk && image::decodeImage(bytes, img, error);
+    if (!loadedOk) {
+        detail::logWarn(source.name + ": " + error);
+        // Colour maps show the pink placeholder; data maps fall back to neutral.
+        if (space != ColorSpace::SRGB) return 0;
+        std::uint8_t checker[8 * 8 * 4];
+        for (int i = 0; i < 64; ++i) {
+            const bool on = ((i % 8) / 2 + (i / 8) / 2) % 2 == 0;
+            const std::uint8_t pixel[4] = {255, static_cast<std::uint8_t>(on ? 0 : 120),
+                                           static_cast<std::uint8_t>(on ? 220 : 200), 255};
+            std::copy(pixel, pixel + 4, checker + i * 4);
+        }
+        return textures.add(uploadImage(checker, 8, 8, space, ref));
+    }
+    if (img.width > caps.maxTextureSize || img.height > caps.maxTextureSize) {
+        detail::logWarn(source.name + ": larger than the GPU supports");
+        return 0;
+    }
+    return textures.add(uploadImage(img.rgba.data(), img.width, img.height, space, ref));
+}
+
 MeshHandle Renderer::Impl::upload(const asset::Model& model) {
     MeshResource mesh;
-    for (const asset::Material& mat : model.materials) mesh.materials.push_back(materials.add(mat.desc));
+    std::map<std::pair<int, int>, std::uint32_t> loaded; // image and colour space
+    const auto map = [&](const asset::TextureRef& ref, ColorSpace space) {
+        if (!ref.valid()) return TextureHandle{};
+        const auto key = std::make_pair(ref.image, static_cast<int>(space));
+        auto it = loaded.find(key);
+        if (it == loaded.end()) {
+            it = loaded.emplace(key, loadModelTexture(model, ref, space)).first;
+            if (it->second) mesh.textures.push_back(it->second);
+        }
+        return TextureHandle{it->second};
+    };
+    for (const asset::Material& mat : model.materials) {
+        MaterialDesc d = mat.desc;
+        d.baseColorMap = map(mat.baseColor, ColorSpace::SRGB);
+        d.metallicRoughnessMap = map(mat.metallicRoughness, ColorSpace::Linear);
+        d.normalMap = map(mat.normal, ColorSpace::Linear);
+        d.occlusionMap = map(mat.occlusion, ColorSpace::Linear);
+        d.emissiveMap = map(mat.emissive, ColorSpace::SRGB);
+        mesh.materials.push_back(materials.add(d));
+    }
     for (const asset::Primitive& p : model.primitives) {
         GpuPrimitive g = uploadPrimitive(p);
         if (p.material >= 0) g.material = mesh.materials[static_cast<std::size_t>(p.material)];
@@ -117,6 +199,59 @@ void Renderer::Impl::collectDraws(const Scene& scene, const Camera& camera) {
               [](const DrawItem& a, const DrawItem& b) { return a.distance > b.distance; });
 }
 
+void Renderer::Impl::bindMaterial(const MaterialDesc& mat) {
+    const auto bind = [this](int unit, TextureHandle handle, const gfx::Texture& fallback) {
+        const gfx::Texture* t = textures.get(handle.id);
+        // A handle that no longer names a texture is shown in pink.
+        gfx::bindTexture(unit, t ? *t : handle.valid() ? pink : fallback);
+    };
+    bind(0, mat.baseColorMap, white);
+    bind(1, mat.metallicRoughnessMap, white);
+    bind(2, mat.normalMap, flatNormal);
+    bind(3, mat.occlusionMap, white);
+    bind(4, mat.emissiveMap, white);
+    gfx::setVec4(sceneProgram, "uBaseColor", &mat.baseColor.x);
+    const float values[4] = {mat.metallic, mat.roughness, mat.normalScale, mat.occlusionStrength};
+    gfx::setVec4(sceneProgram, "uMaterial", values);
+    gfx::setVec3(sceneProgram, "uEmissive", &mat.emissive.x);
+    gfx::setFloat(sceneProgram, "uAlphaCutoff", mat.alphaMode == AlphaMode::Mask ? mat.alphaCutoff : -1.0f);
+    gfx::setInt(sceneProgram, "uHasNormalMap", textures.get(mat.normalMap.id) ? 1 : 0);
+}
+
+void Renderer::Impl::uploadLights(const Scene& scene) {
+    constexpr std::size_t kPerRow = 256, kRows = 8, kFloats = 16;
+    lightTexels.clear();
+    const auto add = [this](Vec3 position, float range, Vec3 color, bool spot, Vec3 direction, float cosOuter,
+                            float coneScale) {
+        if (lightTexels.size() >= kPerRow * kRows * kFloats) return;
+        lightTexels.insert(lightTexels.end(), {position.x, position.y, position.z, range, color.x, color.y, color.z,
+                                               spot ? 1.0f : 0.0f, direction.x, direction.y, direction.z, -1.0f,
+                                               cosOuter, coneScale, 0, 0});
+    };
+    for (const PointLight& l : scene.pointLights)
+        if (l.range > 0) add(l.position, l.range, l.color * l.intensity, false, {0, -1, 0}, 0, 0);
+    for (const SpotLight& l : scene.spotLights) {
+        if (l.range <= 0) continue;
+        const float outer = std::clamp(l.outerAngle, 0.01f, radians(89.0f));
+        const float inner = std::clamp(l.innerAngle, 0.0f, outer - 0.005f);
+        add(l.position, l.range, l.color * l.intensity, true, normalize(l.direction, {0, -1, 0}), std::cos(outer),
+            1.0f / std::max(std::cos(inner) - std::cos(outer), 1e-4f));
+    }
+    lightCount = static_cast<int>(lightTexels.size() / kFloats);
+    if (!lightData.id) {
+        gfx::TextureDesc d;
+        d.width = static_cast<int>(kPerRow * 4);
+        d.height = static_cast<int>(kRows);
+        d.format = gfx::Format::RGBA32F;
+        d.filter = gfx::Filter::Nearest;
+        lightData = gfx::createTexture(d);
+    }
+    if (!lightCount) return;
+    const std::size_t rows = (static_cast<std::size_t>(lightCount) + kPerRow - 1) / kPerRow;
+    lightTexels.resize(rows * kPerRow * kFloats, 0.0f);
+    gfx::updateTexture(lightData, 0, 0, static_cast<int>(kPerRow * 4), static_cast<int>(rows), lightTexels.data());
+}
+
 void Renderer::Impl::drawItems(const std::vector<DrawItem>& items, const Frustum& frustum, bool blendedPass) {
     for (const DrawItem& item : items) {
         if (!frustum.intersects(item.bounds)) continue;
@@ -125,13 +260,15 @@ void Renderer::Impl::drawItems(const std::vector<DrawItem>& items, const Frustum
         state.depth = gfx::DepthTest::LessEqual;
         state.depthWrite = !blendedPass;
         state.blend = blendedPass ? gfx::Blend::Alpha : gfx::Blend::Off;
-        state.cull = mat.doubleSided ? gfx::Cull::None : gfx::Cull::Back;
+        const Vec3 x = item.model[0].xyz(), y = item.model[1].xyz(), z = item.model[2].xyz();
+        const bool mirrored = dot(cross(x, y), z) < 0.0f; // flips the winding
+        state.cull = mat.doubleSided ? gfx::Cull::None : mirrored ? gfx::Cull::Front : gfx::Cull::Back;
         gfx::setState(state);
         gfx::setMat4(sceneProgram, "uModel", item.model.data());
         const Mat4 n = transpose(inverse(item.model));
         const float n3[9] = {n[0].x, n[0].y, n[0].z, n[1].x, n[1].y, n[1].z, n[2].x, n[2].y, n[2].z};
         gfx::setMat3(sceneProgram, "uNormalMatrix", n3);
-        gfx::setVec4(sceneProgram, "uBaseColor", &mat.baseColor.x);
+        bindMaterial(mat);
         gfx::drawIndexed(item.primitive->vao, item.primitive->indexCount);
         ++stats.drawCalls;
         stats.triangles += static_cast<int>(item.primitive->indexCount / 3);
@@ -145,6 +282,7 @@ void Renderer::Impl::renderFrame(const Scene& scene, const Camera& camera, const
     const Mat4 proj = Mat4::perspective(camera.fovY, aspect, camera.nearPlane, camera.farPlane);
     const Mat4 viewProj = proj * view;
     collectDraws(scene, camera);
+    uploadLights(scene);
 
     gfx::bindFramebuffer(sceneFbo);
     gfx::viewport(0, 0, width, height);
@@ -155,15 +293,25 @@ void Renderer::Impl::renderFrame(const Scene& scene, const Camera& camera, const
     gfx::useProgram(sceneProgram);
     gfx::setMat4(sceneProgram, "uViewProj", viewProj.data());
     gfx::setVec3(sceneProgram, "uCameraPos", &camera.position.x);
-    Vec3 sunDirection{0, -1, 0}, sunColor{0, 0, 0};
-    if (!scene.directionalLights.empty()) {
-        const DirectionalLight& sun = scene.directionalLights.front();
-        sunDirection = normalize(sun.direction, {0, -1, 0});
-        sunColor = sun.color * sun.intensity;
+    float sunDirections[12] = {}, sunColors[12] = {};
+    const int sunCount = static_cast<int>(std::min<std::size_t>(scene.directionalLights.size(), 4));
+    for (int i = 0; i < sunCount; ++i) {
+        const DirectionalLight& sun = scene.directionalLights[static_cast<std::size_t>(i)];
+        const Vec3 d = normalize(sun.direction, {0, -1, 0}), c = sun.color * sun.intensity;
+        for (int k = 0; k < 3; ++k) {
+            sunDirections[i * 3 + k] = d[k];
+            sunColors[i * 3 + k] = c[k];
+        }
     }
-    gfx::setVec3(sceneProgram, "uSunDirection", &sunDirection.x);
-    gfx::setVec3(sceneProgram, "uSunColor", &sunColor.x);
+    gfx::setInt(sceneProgram, "uSunCount", sunCount);
+    gfx::setVec3(sceneProgram, "uSunDirection", sunDirections, 4);
+    gfx::setVec3(sceneProgram, "uSunColor", sunColors, 4);
     gfx::setVec3(sceneProgram, "uAmbient", &scene.ambient.x);
+    gfx::setInt(sceneProgram, "uLightCount", lightCount);
+    const char* maps[] = {"uBaseColorMap", "uMetalRoughMap", "uNormalMap", "uOcclusionMap", "uEmissiveMap"};
+    for (int i = 0; i < 5; ++i) gfx::setInt(sceneProgram, maps[i], i);
+    gfx::setInt(sceneProgram, "uLightData", 5);
+    gfx::bindTexture(5, lightData);
     const Frustum frustum(viewProj);
     drawItems(opaque, frustum, false);
     drawItems(blended, frustum, true);
@@ -183,6 +331,7 @@ void Renderer::Impl::release() {
     for (auto& t : textures.items)
         if (t) gfx::destroy(*t);
     releaseTargets();
+    for (gfx::Texture* t : {&white, &flatNormal, &pink, &lightData}) gfx::destroy(*t);
     gfx::destroy(sceneProgram);
     gfx::destroy(composeProgram);
     gfx::destroy(textProgram);
@@ -207,6 +356,7 @@ Renderer::Renderer(const RendererDesc& desc) : m(std::make_unique<Impl>()) {
     }
     m->emptyVao = gfx::createEmptyVertexArray();
     m->createTextResources();
+    m->createFallbackTextures();
     m->ok = m->createPrograms();
     resize(desc.width, desc.height);
 }
@@ -268,6 +418,34 @@ MeshHandle Renderer::createMesh(std::span<const Vertex> vertices, std::span<cons
 Bounds Renderer::meshBounds(MeshHandle mesh) const {
     const MeshResource* r = m->meshes.get(mesh.id);
     return r ? r->bounds : Bounds{};
+}
+
+TextureHandle Renderer::createTexture(int width, int height, const std::uint8_t* rgba, ColorSpace space) {
+    if (!m->ok || !rgba || width <= 0 || height <= 0 || width > m->caps.maxTextureSize ||
+        height > m->caps.maxTextureSize) {
+        detail::logError("createTexture: bad arguments");
+        return {};
+    }
+    return {m->textures.add(m->uploadImage(rgba, width, height, space, {}))};
+}
+
+TextureHandle Renderer::loadTexture(const std::string& path, ColorSpace space) {
+    if (!m->ok) return {};
+    try {
+        asset::Model model;
+        model.images.push_back({path, path, {}});
+        asset::TextureRef ref;
+        ref.image = 0;
+        return {m->loadModelTexture(model, ref, space)};
+    } catch (const std::exception& e) {
+        detail::logError(path + ": " + e.what());
+        return {};
+    }
+}
+
+void Renderer::destroy(TextureHandle texture) {
+    if (gfx::Texture* t = m->textures.get(texture.id)) gfx::destroy(*t);
+    m->textures.remove(texture.id);
 }
 
 MaterialHandle Renderer::createMaterial(const MaterialDesc& desc) {
