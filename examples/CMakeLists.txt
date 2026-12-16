@@ -1,0 +1,16 @@
+add_library(lumorel_platform OBJECT platform/win32.cpp platform/unsupported.cpp)
+target_include_directories(lumorel_platform PUBLIC platform)
+target_compile_options(lumorel_platform PRIVATE ${LUMOREL_WARNINGS})
+if(WIN32)
+    target_link_libraries(lumorel_platform PUBLIC shell32 user32 gdi32 opengl32)
+endif()
+
+function(lumorel_example name)
+    add_executable(${name} ${ARGN})
+    target_link_libraries(${name} PRIVATE lumorel lumorel_platform)
+    target_compile_options(${name} PRIVATE ${LUMOREL_WARNINGS})
+endfunction()
+
+if(LUMOREL_BUILD_EXAMPLES)
+    lumorel_example(clear clear.cpp)
+endif()
