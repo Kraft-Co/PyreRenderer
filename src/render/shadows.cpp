@@ -12,6 +12,7 @@ constexpr const char* kShadowVS = R"glsl(
 layout(location = 0) in vec3 aPosition;
 layout(location = 3) in vec2 aUV;
 layout(location = 4) in vec4 aColor;
+invariant gl_Position;
 uniform mat4 uViewProj;
 uniform mat4 uModel;
 out vec2 vUV;

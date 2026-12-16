@@ -263,6 +263,55 @@ void Renderer::Impl::uploadLights(const Scene& scene) {
     gfx::updateTexture(lightData, 0, 0, static_cast<int>(kPerRow * 4), static_cast<int>(rows), lightTexels.data());
 }
 
+void Renderer::Impl::assignLights(const Mat4& view, const Camera& camera, float aspect) {
+    viewLights.clear();
+    for (int i = 0; i < lightCount; ++i) {
+        const float* t = &lightTexels[static_cast<std::size_t>(i) * 16];
+        viewLights.push_back({transformPoint(view, {t[0], t[1], t[2]}), t[3]});
+    }
+    const float tanY = std::tan(camera.fovY * 0.5f);
+    buildClusters(viewLights, camera.nearPlane, camera.farPlane, tanY * aspect, tanY, clusters);
+    if (!clusterRanges.id) {
+        gfx::TextureDesc d;
+        d.filter = gfx::Filter::Nearest;
+        d.format = gfx::Format::RG32UI;
+        d.width = kClusterX * kClusterY;
+        d.height = kClusterZ;
+        clusterRanges = gfx::createTexture(d);
+        d.format = gfx::Format::R32UI;
+        d.width = 1024;
+        d.height = static_cast<int>(kMaxClusterIndices / 1024);
+        clusterIndices = gfx::createTexture(d);
+    }
+    gfx::updateTexture(clusterRanges, 0, 0, kClusterX * kClusterY, kClusterZ, clusters.ranges.data());
+    if (clusters.indices.empty()) return;
+    const std::size_t rows = (clusters.indices.size() + 1023) / 1024;
+    clusters.indices.resize(rows * 1024, 0);
+    gfx::updateTexture(clusterIndices, 0, 0, 1024, static_cast<int>(rows), clusters.indices.data());
+}
+
+// Depth first, so that the shading pass runs once per visible pixel.
+void Renderer::Impl::depthPrepass(const Mat4& viewProj) {
+    gfx::useProgram(shadowProgram);
+    gfx::setInt(shadowProgram, "uBaseColorMap", 0);
+    gfx::setMat4(shadowProgram, "uViewProj", viewProj.data());
+    const Frustum frustum(viewProj);
+    for (const DrawItem& item : opaque) {
+        const MaterialDesc& mat = *item.material;
+        if (mat.alphaMode == AlphaMode::Mask || !frustum.intersects(item.bounds)) continue;
+        const Vec3 x = item.model[0].xyz(), y = item.model[1].xyz(), z = item.model[2].xyz();
+        const bool mirrored = dot(cross(x, y), z) < 0.0f;
+        gfx::State state;
+        state.depth = gfx::DepthTest::Less;
+        state.cull = mat.doubleSided ? gfx::Cull::None : mirrored ? gfx::Cull::Front : gfx::Cull::Back;
+        gfx::setState(state);
+        gfx::setFloat(shadowProgram, "uAlphaCutoff", -1.0f);
+        gfx::setMat4(shadowProgram, "uModel", item.model.data());
+        gfx::drawIndexed(item.primitive->vao, item.primitive->indexCount);
+        ++stats.drawCalls;
+    }
+}
+
 void Renderer::Impl::drawItems(const std::vector<DrawItem>& items, const Frustum& frustum, bool blendedPass) {
     for (const DrawItem& item : items) {
         if (!frustum.intersects(item.bounds)) continue;
@@ -302,8 +351,18 @@ void Renderer::Impl::renderFrame(const Scene& scene, const Camera& camera, const
     gfx::clearColor(scene.background.x, scene.background.y, scene.background.z, 1);
     gfx::clearDepth();
 
+    assignLights(view, camera, aspect);
+    depthPrepass(viewProj);
+
     gfx::useProgram(sceneProgram);
     gfx::setMat4(sceneProgram, "uViewProj", viewProj.data());
+    gfx::setVec2(sceneProgram, "uScreen", static_cast<float>(width), static_cast<float>(height));
+    gfx::setVec2(sceneProgram, "uSliceRange", camera.nearPlane,
+                 static_cast<float>(kClusterZ) / std::log(camera.farPlane / camera.nearPlane));
+    gfx::setInt(sceneProgram, "uClusterRanges", 11);
+    gfx::setInt(sceneProgram, "uClusterIndices", 12);
+    gfx::bindTexture(11, clusterRanges);
+    gfx::bindTexture(12, clusterIndices);
     gfx::setVec3(sceneProgram, "uCameraPos", &camera.position.x);
     float sunDirections[12] = {}, sunColors[12] = {};
     const int sunCount = static_cast<int>(std::min<std::size_t>(scene.directionalLights.size(), 4));
@@ -319,7 +378,6 @@ void Renderer::Impl::renderFrame(const Scene& scene, const Camera& camera, const
     gfx::setVec3(sceneProgram, "uSunDirection", sunDirections, 4);
     gfx::setVec3(sceneProgram, "uSunColor", sunColors, 4);
     gfx::setVec3(sceneProgram, "uAmbient", &scene.ambient.x);
-    gfx::setInt(sceneProgram, "uLightCount", lightCount);
     const char* maps[] = {"uBaseColorMap", "uMetalRoughMap", "uNormalMap", "uOcclusionMap", "uEmissiveMap"};
     for (int i = 0; i < 5; ++i) gfx::setInt(sceneProgram, maps[i], i);
     gfx::setInt(sceneProgram, "uLightData", 5);
@@ -368,7 +426,7 @@ void Renderer::Impl::release() {
     for (auto& t : textures.items)
         if (t) gfx::destroy(*t);
     releaseTargets();
-    for (gfx::Texture* t : {&white, &flatNormal, &pink, &lightData}) gfx::destroy(*t);
+    for (gfx::Texture* t : {&white, &flatNormal, &pink, &lightData, &clusterRanges, &clusterIndices}) gfx::destroy(*t);
     for (std::uint32_t i = 1; i <= environments.items.size(); ++i) destroyEnvironment(i);
     for (gfx::Texture* t : {&brdfLut, &blackCube}) gfx::destroy(*t);
     for (gfx::Program* p : {&equirectProgram, &irradianceProgram, &prefilterProgram, &lutProgram, &skyProgram})

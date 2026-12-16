@@ -27,7 +27,10 @@ uniform vec3 uCameraPos;
 uniform int uSunCount;
 uniform vec3 uSunDirection[4];
 uniform vec3 uSunColor[4];
-uniform int uLightCount;
+uniform usampler2D uClusterRanges;
+uniform usampler2D uClusterIndices;
+uniform vec2 uScreen;
+uniform vec2 uSliceRange;   // near plane, slices per unit of log depth
 uniform vec3 uAmbient;
 uniform int uHasEnvironment;
 uniform float uEnvironmentIntensity;
@@ -203,7 +206,14 @@ void main() {
         float lit = i == uShadowSun && dot(s.N, L) > 0.0 ? sunShadow(geometric, L) : 1.0;
         color += brdf(s, L, uSunColor[i]) * lit;
     }
-    for (int i = 0; i < uLightCount; ++i) color += punctualLight(s, geometric, i);
+    ivec2 tile = clamp(ivec2(gl_FragCoord.xy / uScreen * vec2(16.0, 9.0)), ivec2(0), ivec2(15, 8));
+    float depth = max(dot(vWorld - uCameraPos, uCameraForward), uSliceRange.x);
+    int slice = clamp(int(log(depth / uSliceRange.x) * uSliceRange.y), 0, 23);
+    uvec2 range = texelFetch(uClusterRanges, ivec2(tile.y * 16 + tile.x, slice), 0).rg;
+    for (uint i = range.x; i < range.x + range.y; ++i) {
+        uint light = texelFetch(uClusterIndices, ivec2(int(i % 1024u), int(i / 1024u)), 0).r;
+        color += punctualLight(s, geometric, int(light));
+    }
     vec3 indirect = uHasEnvironment != 0 ? environmentLight(s) : uAmbient * (s.diffuse + s.f0 * 0.5);
     color += indirect * occlusion;
     color += uEmissive * texture(uEmissiveMap, vUV).rgb;

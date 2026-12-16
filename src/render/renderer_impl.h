@@ -9,6 +9,7 @@
 
 #include "asset/model.h"
 #include "gfx/gfx.h"
+#include "render/cluster.h"
 
 namespace pyre {
 
@@ -85,6 +86,9 @@ struct Renderer::Impl {
     gfx::Texture lightData;
     std::vector<float> lightTexels;
     int lightCount = 0;
+    std::vector<ViewLight> viewLights;
+    Clusters clusters;
+    gfx::Texture clusterRanges, clusterIndices;
 
     Pool<Environment> environments;
     gfx::Program equirectProgram, irradianceProgram, prefilterProgram, lutProgram, skyProgram;
@@ -132,6 +136,8 @@ struct Renderer::Impl {
     std::uint32_t loadModelTexture(const asset::Model& model, const asset::TextureRef& ref, ColorSpace space);
     void bindMaterial(const MaterialDesc& mat);
     void uploadLights(const Scene& scene);
+    void assignLights(const Mat4& view, const Camera& camera, float aspect);
+    void depthPrepass(const Mat4& viewProj);
     void collectDraws(const Scene& scene, const Camera& camera);
     void renderFrame(const Scene& scene, const Camera& camera, const gfx::Framebuffer* target,
                      std::uint32_t external);

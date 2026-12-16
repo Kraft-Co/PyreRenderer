@@ -18,6 +18,7 @@ layout(location = 1) in vec3 aNormal;
 layout(location = 2) in vec4 aTangent;
 layout(location = 3) in vec2 aUV;
 layout(location = 4) in vec4 aColor;
+invariant gl_Position; // must match the depth pre-pass exactly
 uniform mat4 uViewProj;
 uniform mat4 uModel;
 uniform mat3 uNormalMatrix;
