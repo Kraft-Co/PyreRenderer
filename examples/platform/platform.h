@@ -33,6 +33,8 @@ public:
     virtual void setTitle(const std::string& title) = 0;
     /// True while the graphics context is lost (web only).
     virtual bool contextLost() const { return false; }
+    /// True once after a lost context returns; every GPU object must then be made again.
+    virtual bool takeContextRestored() { return false; }
 };
 
 /// Creates a window with an OpenGL 3.3 core (or WebGL 2) context current. Null on failure.

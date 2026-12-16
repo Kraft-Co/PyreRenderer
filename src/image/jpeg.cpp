@@ -41,8 +41,8 @@ struct Decoder {
     int restartInterval = 0, scans = 0;
     std::uint16_t quant[4][64] = {};
     bool haveQuant[4] = {};
-    HuffmanTable dcTables[4], acTables[4];
-    std::vector<Component> components;
+    HuffmanTable dcTables[4]{}, acTables[4]{};
+    std::vector<Component> components{};
 
     // Entropy coded segment state
     std::uint32_t bitBuffer = 0;

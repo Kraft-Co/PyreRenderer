@@ -371,6 +371,12 @@ void attachDepth(const Framebuffer& f, const Texture& t, int layer) {
         gl::FramebufferTexture2D(gl::FRAMEBUFFER, gl::DEPTH_ATTACHMENT, gl::TEXTURE_2D, t.id, 0);
 }
 
+void setDepthOnly(const Framebuffer& f) {
+    gl::BindFramebuffer(gl::FRAMEBUFFER, f.id);
+    const gl::Enum none = 0;
+    gl::DrawBuffers(1, &none);
+}
+
 bool isComplete(const Framebuffer& f) {
     gl::BindFramebuffer(gl::FRAMEBUFFER, f.id);
     return gl::CheckFramebufferStatus(gl::FRAMEBUFFER) == gl::FRAMEBUFFER_COMPLETE;

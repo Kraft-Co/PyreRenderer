@@ -35,11 +35,12 @@ struct State {
     std::unique_ptr<platform::Window> window;
     std::unique_ptr<pyre::Renderer> renderer;
     pyre::Scene scene;
-    pyre::Camera camera;
+    pyre::Camera camera, savedCamera;
     Orbit orbit;
     std::unique_ptr<Context> context;
     Demo demo;
-    std::string screenshot;
+    std::string screenshot, assets;
+    std::vector<std::string> args;
     int benchmark = 0, frame = 0, exitCode = 0;
     double last = 0, clock = 0, benchStart = 0;
     float smoothMs = 16, cpuSum = 0, gpuSum = 0;
@@ -50,10 +51,38 @@ struct State {
 // Static so it outlives main() on the web, where the browser drives the loop.
 State s;
 
+bool makeRenderer() {
+    s.renderer = std::make_unique<pyre::Renderer>();
+    if (!s.renderer->ok()) return false;
+    s.context = std::make_unique<Context>(Context{*s.renderer, s.scene, s.camera, s.assets, s.args});
+    return s.demo.setup(*s.context);
+}
+
+// A lost context takes every GPU object with it. Release the renderer while the context is
+// still lost (deleting is then harmless), and build a new one when the context returns.
+void release() {
+    if (!s.renderer) return;
+    s.savedCamera = s.camera;
+    s.context.reset();
+    s.renderer.reset();
+    s.scene.clear();
+}
+
+bool rebuild() {
+    release();
+    if (!makeRenderer()) return false;
+    s.camera = s.savedCamera;
+    return true;
+}
+
 bool frame() {
     platform::Input input;
     if (!s.window->poll(input)) return false;
-    if (s.window->contextLost()) return true;
+    if (s.window->contextLost()) {
+        release();
+        return true;
+    }
+    if (s.window->takeContextRestored() && !rebuild()) return false;
     for (const int key : input.pressed) {
         if (key == 27) return false;
         if (key == 'H') s.hud = !s.hud;
@@ -150,15 +179,10 @@ int run(int argc, char** argv, const Demo& demo) {
     desc.vsync = s.screenshot.empty() && !s.benchmark;
     s.window = platform::createWindow(desc);
     if (!s.window) return 1;
-    pyre::RendererDesc rd;
-    rd.width = desc.width;
-    rd.height = desc.height;
-    s.renderer = std::make_unique<pyre::Renderer>(rd);
-    if (!s.renderer->ok()) return 1;
-    s.context = std::make_unique<Context>(
-        Context{*s.renderer, s.scene, s.camera, assets.empty() ? findAssets() : assets, rest});
+    s.assets = assets.empty() ? findAssets() : assets;
+    s.args = rest;
     s.demo = demo;
-    if (!demo.setup(*s.context)) return 1;
+    if (!makeRenderer()) return 1; // render() resizes to the window before the first frame
     s.orbit.from(s.camera);
     s.last = platform::seconds();
 

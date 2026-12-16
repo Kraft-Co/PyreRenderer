@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <link rel="icon" href="data:,">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Pyre Renderer example</title>
+  <style>
+    html, body { margin: 0; height: 100%; background: #111; color: #eee; font: 14px system-ui, sans-serif; }
+    canvas { display: block; width: 100%; height: 100%; touch-action: none; }
+    canvas:focus-visible { outline: 3px solid #fc6; outline-offset: -3px; }
+    #status { position: fixed; left: 12px; bottom: 12px; }
+    a { color: #fc6; position: fixed; right: 12px; bottom: 12px; }
+  </style>
+</head>
+<body>
+  <canvas id="canvas" tabindex="0" aria-label="3D scene. Drag to orbit, scroll to zoom." oncontextmenu="return false"></canvas>
+  <div id="status" role="status">Loading</div>
+  <a href="index.html">All examples</a>
+  <script>
+    var Module = {
+      canvas: document.getElementById('canvas'),
+      setStatus: function (text) { document.getElementById('status').textContent = text; },
+      onRuntimeInitialized: function () { Module.setStatus(''); }
+    };
+  </script>
+  {{{ SCRIPT }}}
+</body>
+</html>

@@ -294,6 +294,8 @@ void Renderer::Impl::assignLights(const Mat4& view, const Camera& camera, float 
 void Renderer::Impl::depthPrepass(const Mat4& viewProj) {
     gfx::useProgram(shadowProgram);
     gfx::setInt(shadowProgram, "uBaseColorMap", 0);
+    // Uploads leave other textures on unit 0; WebGL rejects a draw whose sampler type differs.
+    gfx::bindTexture(0, white);
     gfx::setMat4(shadowProgram, "uViewProj", viewProj.data());
     const Frustum frustum(viewProj);
     for (const DrawItem& item : opaque) {

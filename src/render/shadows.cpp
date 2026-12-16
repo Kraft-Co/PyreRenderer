@@ -30,8 +30,10 @@ in float vAlpha;
 uniform sampler2D uBaseColorMap;
 uniform float uAlpha;
 uniform float uAlphaCutoff;
+out vec4 oColor; // ignored; WebGL wants an output when a colour buffer is bound
 void main() {
     if (uAlphaCutoff >= 0.0 && texture(uBaseColorMap, vUV).a * vAlpha * uAlpha < uAlphaCutoff) discard;
+    oColor = vec4(0.0);
 }
 )glsl";
 
@@ -53,6 +55,7 @@ bool Renderer::Impl::createShadowResources() {
     shadowFbo = gfx::createFramebuffer();
     emptyShadow = depthArray(1, 1);
     gfx::attachDepth(shadowFbo, emptyShadow, 0);
+    gfx::setDepthOnly(shadowFbo);
     gfx::viewport(0, 0, 1, 1);
     gfx::clearDepth();
     return shadowProgram.id != 0;
@@ -99,6 +102,8 @@ void Renderer::Impl::renderShadows(const Scene& scene, const Camera& camera, flo
     if (!settings.shadows) return;
     gfx::useProgram(shadowProgram);
     gfx::setInt(shadowProgram, "uBaseColorMap", 0);
+    // Uploads leave other textures on unit 0; WebGL rejects a draw whose sampler type differs.
+    gfx::bindTexture(0, white);
 
     Bounds casters;
     for (const DrawItem& item : opaque) casters.add(item.bounds);

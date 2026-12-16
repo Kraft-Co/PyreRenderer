@@ -115,6 +115,8 @@ void forgetProgramCache(const Program& p);
 Framebuffer createFramebuffer();
 void attachColor(const Framebuffer& f, const Texture& t, int level = 0, int layerOrFace = 0);
 void attachDepth(const Framebuffer& f, const Texture& t, int layer = 0);
+/// Marks a framebuffer that has no colour attachment.
+void setDepthOnly(const Framebuffer& f);
 bool isComplete(const Framebuffer& f);
 void bindFramebuffer(const Framebuffer& f);
 std::uint32_t currentFramebuffer();
