@@ -32,4 +32,30 @@ inline pyre::MeshHandle sphere(pyre::Renderer& r, float radius, int segments, in
     return r.createMesh(v, idx);
 }
 
+/// A box centred on the origin; `size` is its full extent.
+inline pyre::MeshHandle box(pyre::Renderer& r, pyre::Vec3 size) {
+    std::vector<pyre::Vertex> v;
+    std::vector<std::uint32_t> idx;
+    const pyre::Vec3 h = size * 0.5f;
+    for (int face = 0; face < 6; ++face) {
+        const int axis = face / 2, ua = (axis + 1) % 3, va = (axis + 2) % 3;
+        const float sign = face % 2 ? -1.0f : 1.0f;
+        const auto base = static_cast<std::uint32_t>(v.size());
+        for (int corner = 0; corner < 4; ++corner) {
+            const float cu = (corner == 1 || corner == 2) ? 1.0f : -1.0f;
+            const float cv = corner >= 2 ? 1.0f : -1.0f;
+            pyre::Vertex p;
+            p.normal = {0, 0, 0};
+            p.normal[axis] = sign;
+            p.position[axis] = sign * h[axis];
+            p.position[ua] = cu * sign * h[ua];
+            p.position[va] = cv * h[va];
+            p.uv = {cu * 0.5f + 0.5f, 0.5f - cv * 0.5f};
+            v.push_back(p);
+        }
+        for (const std::uint32_t k : {0u, 1u, 2u, 0u, 2u, 3u}) idx.push_back(base + k);
+    }
+    return r.createMesh(v, idx);
+}
+
 } // namespace shapes

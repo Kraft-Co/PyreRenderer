@@ -1,4 +1,5 @@
 #pragma once
+#include <map>
 #include <memory>
 #include <string>
 #include <vector>
@@ -27,6 +28,24 @@ struct MeshResource {
 
 struct Environment {
     gfx::Texture sky, irradiance, prefiltered;
+};
+
+constexpr int kCascades = 4;
+constexpr int kMaxShadowLayers = 24;
+
+struct ShadowRef {
+    int layer = -1;
+    float texelAngle = 0; // world size of a shadow texel per unit of distance
+};
+
+/// What the shadow passes produced, for the shading pass.
+struct ShadowData {
+    int sunIndex = -1;
+    Mat4 cascade[kCascades];
+    float split[kCascades] = {};
+    float texel[kCascades] = {};
+    std::vector<Mat4> matrices; // local lights
+    std::map<std::size_t, ShadowRef> spot, point;
 };
 
 struct DrawItem {
@@ -70,6 +89,12 @@ struct Renderer::Impl {
     gfx::Program equirectProgram, irradianceProgram, prefilterProgram, lutProgram, skyProgram;
     gfx::Texture brdfLut, blackCube;
 
+    RenderSettings settings;
+    gfx::Program shadowProgram;
+    gfx::Framebuffer shadowFbo;
+    gfx::Texture sunShadow, localShadow, emptyShadow;
+    ShadowData shadows;
+
     gfx::VertexArray emptyVao;
     gfx::Program sceneProgram, composeProgram;
 
@@ -104,6 +129,10 @@ struct Renderer::Impl {
     void createTextResources();
     void drawText(int x, int y, const std::string& text, int pixelSize);
     void release();
+    bool createShadowResources();
+    void releaseShadows();
+    void renderShadows(const Scene& scene, const Camera& camera, float aspect);
+    void drawShadowView(const gfx::Texture& target, int layer, const Mat4& viewProj);
     bool createEnvironmentPrograms();
     void createBrdfLut();
     std::uint32_t createEnvironment(int width, int height, const float* rgba);

@@ -19,6 +19,14 @@ struct RendererDesc {
     ProcLoader getProcAddress = nullptr; // defaults to the built-in loader
 };
 
+/// Quality settings. Change them at any time through Renderer::settings().
+struct RenderSettings {
+    bool shadows = true;
+    int shadowMapSize = 2048;      // per sun cascade
+    int localShadowMapSize = 1024; // per spot light or point light face
+    float shadowDistance = 60.0f;  // how far from the camera the sun casts shadows
+};
+
 /// Numbers about the last frame.
 struct FrameStats {
     float cpuMs = 0; // time spent inside render()
@@ -77,6 +85,7 @@ public:
     bool saveScreenshot(const std::string& utf8Path);
 
     const FrameStats& stats() const;
+    RenderSettings& settings();
 
 private:
     struct Impl;

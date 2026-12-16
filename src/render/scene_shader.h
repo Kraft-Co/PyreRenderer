@@ -34,6 +34,14 @@ uniform float uEnvironmentIntensity;
 uniform samplerCube uIrradiance;
 uniform samplerCube uPrefiltered;
 uniform sampler2D uBrdfLut;
+uniform vec3 uCameraForward;
+uniform int uShadowSun;               // which directional light the cascades belong to
+uniform sampler2DArrayShadow uSunShadow;
+uniform sampler2DArrayShadow uLocalShadow;
+uniform mat4 uCascadeMatrix[4];
+uniform float uCascadeSplit[4];
+uniform float uCascadeTexel[4];
+uniform mat4 uShadowMatrix[24];
 
 out vec4 oColor;
 
@@ -61,7 +69,47 @@ vec3 brdf(Surface s, vec3 L, vec3 radiance) {
     return ((1.0 - F) * s.diffuse / PI + F * D * Vis) * radiance * NdotL;
 }
 
-vec3 punctualLight(Surface s, int index) {
+// Nine hardware-filtered taps: a soft edge about four texels wide.
+float filteredShadow(sampler2DArrayShadow map, vec3 uvw, float layer) {
+    if (uvw.z >= 1.0) return 1.0;
+    vec2 texel = 1.25 / vec2(textureSize(map, 0).xy);
+    float sum = 0.0;
+    for (int y = -1; y <= 1; ++y)
+        for (int x = -1; x <= 1; ++x) {
+            float weight = (x == 0 ? 2.0 : 1.0) * (y == 0 ? 2.0 : 1.0);
+            sum += weight * texture(map, vec4(uvw.xy + vec2(x, y) * texel, layer, uvw.z));
+        }
+    return sum / 16.0;
+}
+
+// The point is pushed along the surface normal before the lookup to avoid acne.
+float projectedShadow(sampler2DArrayShadow map, mat4 matrix, float layer, vec3 position, float bias) {
+    vec4 p = matrix * vec4(position, 1.0);
+    if (p.w <= 0.0) return 1.0;
+    vec3 uvw = p.xyz / p.w * 0.5 + 0.5;
+    if (any(lessThan(uvw.xy, vec2(0.0))) || any(greaterThan(uvw.xy, vec2(1.0)))) return 1.0;
+    uvw.z -= bias;
+    return filteredShadow(map, uvw, layer);
+}
+
+float cascadeShadow(int cascade, vec3 normal, float NdotL) {
+    float offset = uCascadeTexel[cascade] * (0.8 + 2.0 * sqrt(1.0 - NdotL * NdotL));
+    return projectedShadow(uSunShadow, uCascadeMatrix[cascade], float(cascade), vWorld + normal * offset, 0.0002);
+}
+
+float sunShadow(vec3 normal, vec3 L) {
+    float depth = dot(vWorld - uCameraPos, uCameraForward);
+    if (depth >= uCascadeSplit[3]) return 1.0;
+    int c = depth < uCascadeSplit[0] ? 0 : depth < uCascadeSplit[1] ? 1 : depth < uCascadeSplit[2] ? 2 : 3;
+    float NdotL = clamp(dot(normal, L), 0.0, 1.0);
+    float lit = cascadeShadow(c, normal, NdotL);
+    // Cross-fade into the next cascade, and out at the shadow distance.
+    float blend = smoothstep(uCascadeSplit[c] * 0.9, uCascadeSplit[c], depth);
+    if (blend > 0.0) lit = mix(lit, c < 3 ? cascadeShadow(c + 1, normal, NdotL) : 1.0, blend);
+    return lit;
+}
+
+vec3 punctualLight(Surface s, vec3 geometric, int index) {
     int x = (index % 256) * 4;
     int y = index / 256;
     vec4 positionRange = texelFetch(uLightData, ivec2(x, y), 0);
@@ -74,13 +122,26 @@ vec3 punctualLight(Surface s, int index) {
     float ratio = dist2 / range2;
     float window = clamp(1.0 - ratio * ratio, 0.0, 1.0);
     float attenuation = window * window / max(dist2, 0.01);
+    vec4 directionShadow = texelFetch(uLightData, ivec2(x + 2, y), 0);
+    vec4 cone = texelFetch(uLightData, ivec2(x + 3, y), 0);
     if (colorType.w > 0.5) {
-        vec3 direction = texelFetch(uLightData, ivec2(x + 2, y), 0).xyz;
-        vec2 cone = texelFetch(uLightData, ivec2(x + 3, y), 0).xy;
-        float c = clamp((dot(-L, direction) - cone.x) * cone.y, 0.0, 1.0);
+        float c = clamp((dot(-L, directionShadow.xyz) - cone.x) * cone.y, 0.0, 1.0);
         attenuation *= c * c;
     }
-    if (attenuation <= 0.0) return vec3(0.0);
+    if (attenuation <= 0.0 || dot(s.N, L) <= 0.0) return vec3(0.0);
+    if (directionShadow.w >= 0.0) {
+        int layer = int(directionShadow.w);
+        if (colorType.w < 0.5) { // point light: pick the cube face
+            vec3 d = -toLight, a = abs(d);
+            if (a.x >= a.y && a.x >= a.z) layer += d.x > 0.0 ? 0 : 1;
+            else if (a.y >= a.z) layer += d.y > 0.0 ? 2 : 3;
+            else layer += d.z > 0.0 ? 4 : 5;
+        }
+        float texel = cone.z * sqrt(dist2);
+        float NdotL = clamp(dot(geometric, L), 0.0, 1.0);
+        vec3 position = vWorld + geometric * texel * (0.8 + 2.0 * sqrt(1.0 - NdotL * NdotL)) + L * texel;
+        attenuation *= projectedShadow(uLocalShadow, uShadowMatrix[layer], float(layer), position, 0.0);
+    }
     return brdf(s, L, colorType.rgb * attenuation);
 }
 
@@ -137,8 +198,12 @@ void main() {
     float occlusion = 1.0 + uMaterial.w * (texture(uOcclusionMap, vUV).r - 1.0);
 
     vec3 color = vec3(0.0);
-    for (int i = 0; i < uSunCount; ++i) color += brdf(s, -uSunDirection[i], uSunColor[i]);
-    for (int i = 0; i < uLightCount; ++i) color += punctualLight(s, i);
+    for (int i = 0; i < uSunCount; ++i) {
+        vec3 L = -uSunDirection[i];
+        float lit = i == uShadowSun && dot(s.N, L) > 0.0 ? sunShadow(geometric, L) : 1.0;
+        color += brdf(s, L, uSunColor[i]) * lit;
+    }
+    for (int i = 0; i < uLightCount; ++i) color += punctualLight(s, geometric, i);
     vec3 indirect = uHasEnvironment != 0 ? environmentLight(s) : uAmbient * (s.diffuse + s.f0 * 0.5);
     color += indirect * occlusion;
     color += uEmissive * texture(uEmissiveMap, vUV).rgb;

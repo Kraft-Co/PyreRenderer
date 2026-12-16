@@ -27,7 +27,7 @@ bool Renderer::Impl::createPrograms() {
     sceneProgram = buildProgram("scene", shaders::kSceneVS, shaders::kSceneFS);
     composeProgram = buildProgram("compose", shaders::kFullscreenVS, shaders::kComposeFS);
     textProgram = buildProgram("text", shaders::kTextVS, shaders::kTextFS);
-    return sceneProgram.id && composeProgram.id && textProgram.id && createEnvironmentPrograms();
+    return sceneProgram.id && composeProgram.id && textProgram.id && createEnvironmentPrograms() && createShadowResources();
 }
 
 void Renderer::Impl::releaseTargets() {
@@ -222,20 +222,29 @@ void Renderer::Impl::uploadLights(const Scene& scene) {
     constexpr std::size_t kPerRow = 256, kRows = 8, kFloats = 16;
     lightTexels.clear();
     const auto add = [this](Vec3 position, float range, Vec3 color, bool spot, Vec3 direction, float cosOuter,
-                            float coneScale) {
+                            float coneScale, ShadowRef shadow) {
         if (lightTexels.size() >= kPerRow * kRows * kFloats) return;
         lightTexels.insert(lightTexels.end(), {position.x, position.y, position.z, range, color.x, color.y, color.z,
-                                               spot ? 1.0f : 0.0f, direction.x, direction.y, direction.z, -1.0f,
-                                               cosOuter, coneScale, 0, 0});
+                                               spot ? 1.0f : 0.0f, direction.x, direction.y, direction.z,
+                                               static_cast<float>(shadow.layer), cosOuter, coneScale,
+                                               shadow.texelAngle, 0});
     };
-    for (const PointLight& l : scene.pointLights)
-        if (l.range > 0) add(l.position, l.range, l.color * l.intensity, false, {0, -1, 0}, 0, 0);
-    for (const SpotLight& l : scene.spotLights) {
+    const auto shadowOf = [](const std::map<std::size_t, ShadowRef>& refs, std::size_t i) {
+        const auto it = refs.find(i);
+        return it == refs.end() ? ShadowRef{} : it->second;
+    };
+    for (std::size_t i = 0; i < scene.pointLights.size(); ++i) {
+        const PointLight& l = scene.pointLights[i];
+        if (l.range > 0)
+            add(l.position, l.range, l.color * l.intensity, false, {0, -1, 0}, 0, 0, shadowOf(shadows.point, i));
+    }
+    for (std::size_t i = 0; i < scene.spotLights.size(); ++i) {
+        const SpotLight& l = scene.spotLights[i];
         if (l.range <= 0) continue;
         const float outer = std::clamp(l.outerAngle, 0.01f, radians(89.0f));
         const float inner = std::clamp(l.innerAngle, 0.0f, outer - 0.005f);
         add(l.position, l.range, l.color * l.intensity, true, normalize(l.direction, {0, -1, 0}), std::cos(outer),
-            1.0f / std::max(std::cos(inner) - std::cos(outer), 1e-4f));
+            1.0f / std::max(std::cos(inner) - std::cos(outer), 1e-4f), shadowOf(shadows.spot, i));
     }
     lightCount = static_cast<int>(lightTexels.size() / kFloats);
     if (!lightData.id) {
@@ -282,7 +291,8 @@ void Renderer::Impl::renderFrame(const Scene& scene, const Camera& camera, const
     const Mat4 proj = Mat4::perspective(camera.fovY, aspect, camera.nearPlane, camera.farPlane);
     const Mat4 viewProj = proj * view;
     collectDraws(scene, camera);
-    uploadLights(scene);
+    renderShadows(scene, camera, aspect);
+    uploadLights(scene); // after the shadows, which assign layers to lights
 
     gfx::bindFramebuffer(sceneFbo);
     gfx::viewport(0, 0, width, height);
@@ -320,6 +330,21 @@ void Renderer::Impl::renderFrame(const Scene& scene, const Camera& camera, const
     gfx::bindTexture(7, env ? env->prefiltered : blackCube);
     gfx::bindTexture(8, brdfLut);
     gfx::setInt(sceneProgram, "uHasEnvironment", env ? 1 : 0);
+    const Vec3 forward = normalize(camera.target - camera.position, {0, 0, -1});
+    gfx::setVec3(sceneProgram, "uCameraForward", &forward.x);
+    gfx::setInt(sceneProgram, "uShadowSun", shadows.sunIndex);
+    gfx::setInt(sceneProgram, "uSunShadow", 9);
+    gfx::setInt(sceneProgram, "uLocalShadow", 10);
+    gfx::bindTexture(9, shadows.sunIndex >= 0 ? sunShadow : emptyShadow);
+    gfx::bindTexture(10, shadows.matrices.empty() ? emptyShadow : localShadow);
+    if (shadows.sunIndex >= 0) {
+        gfx::setMat4(sceneProgram, "uCascadeMatrix", shadows.cascade[0].data(), kCascades);
+        gfx::setFloats(sceneProgram, "uCascadeSplit", shadows.split, kCascades);
+        gfx::setFloats(sceneProgram, "uCascadeTexel", shadows.texel, kCascades);
+    }
+    if (!shadows.matrices.empty())
+        gfx::setMat4(sceneProgram, "uShadowMatrix", shadows.matrices[0].data(),
+                     static_cast<int>(shadows.matrices.size()));
     gfx::setFloat(sceneProgram, "uEnvironmentIntensity", scene.environmentIntensity);
     const Frustum frustum(viewProj);
     drawItems(opaque, frustum, false);
@@ -358,6 +383,7 @@ void Renderer::Impl::release() {
     gfx::destroy(textIndices);
     gfx::destroy(emptyVao);
     gfx::destroy(timer);
+    releaseShadows();
 }
 
 Renderer::Renderer(const RendererDesc& desc) : m(std::make_unique<Impl>()) {
@@ -606,5 +632,6 @@ bool Renderer::saveScreenshot(const std::string& path) {
 }
 
 const FrameStats& Renderer::stats() const { return m->stats; }
+RenderSettings& Renderer::settings() { return m->settings; }
 
 } // namespace pyre
