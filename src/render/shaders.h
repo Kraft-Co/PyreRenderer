@@ -37,18 +37,6 @@ void main() {
 }
 )glsl";
 
-inline constexpr const char* kComposeFS = R"glsl(
-in vec2 vUV;
-uniform sampler2D uScene;
-out vec4 oColor;
-vec3 toSRGB(vec3 c) {
-    return mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c));
-}
-void main() {
-    oColor = vec4(toSRGB(clamp(texture(uScene, vUV).rgb, 0.0, 1.0)), 1.0);
-}
-)glsl";
-
 inline constexpr const char* kTextVS = R"glsl(
 layout(location = 0) in vec2 aPosition;
 uniform vec2 uScreen;

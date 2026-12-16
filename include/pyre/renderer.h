@@ -25,6 +25,11 @@ struct RenderSettings {
     int shadowMapSize = 2048;      // per sun cascade
     int localShadowMapSize = 1024; // per spot light or point light face
     float shadowDistance = 60.0f;  // how far from the camera the sun casts shadows
+    float exposure = 1.0f;         // multiplies the automatic exposure
+    bool autoExposure = true;
+    float adaptationSpeed = 2.0f;
+    float bloomStrength = 0.05f;   // 0 turns bloom off
+    bool fxaa = true;
 };
 
 /// Numbers about the last frame.

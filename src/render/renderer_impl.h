@@ -1,4 +1,5 @@
 #pragma once
+#include <chrono>
 #include <map>
 #include <memory>
 #include <string>
@@ -96,7 +97,16 @@ struct Renderer::Impl {
     ShadowData shadows;
 
     gfx::VertexArray emptyVao;
-    gfx::Program sceneProgram, composeProgram;
+    gfx::Program sceneProgram;
+
+    // Post processing
+    gfx::Program luminanceProgram, adaptProgram, downsampleProgram, upsampleProgram, tonemapProgram, fxaaProgram;
+    gfx::Framebuffer postFbo;
+    gfx::Texture luminance, adapted[2], ldr;
+    std::vector<gfx::Texture> bloom;
+    int adaptedIndex = 0;
+    bool exposureReset = true;
+    std::chrono::steady_clock::time_point lastFrame{};
 
     // HDR scene target
     gfx::Framebuffer sceneFbo;
@@ -129,6 +139,11 @@ struct Renderer::Impl {
     void createTextResources();
     void drawText(int x, int y, const std::string& text, int pixelSize);
     void release();
+    bool createPostResources();
+    void createPostTargets();
+    void releasePostTargets();
+    void releasePost();
+    void postProcess(float seconds, const gfx::Framebuffer* finalTarget, std::uint32_t external);
     bool createShadowResources();
     void releaseShadows();
     void renderShadows(const Scene& scene, const Camera& camera, float aspect);

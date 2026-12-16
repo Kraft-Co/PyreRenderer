@@ -25,15 +25,16 @@ gfx::Program Renderer::Impl::buildProgram(const char* name, const char* vs, cons
 
 bool Renderer::Impl::createPrograms() {
     sceneProgram = buildProgram("scene", shaders::kSceneVS, shaders::kSceneFS);
-    composeProgram = buildProgram("compose", shaders::kFullscreenVS, shaders::kComposeFS);
     textProgram = buildProgram("text", shaders::kTextVS, shaders::kTextFS);
-    return sceneProgram.id && composeProgram.id && textProgram.id && createEnvironmentPrograms() && createShadowResources();
+    return sceneProgram.id && textProgram.id && createEnvironmentPrograms() && createShadowResources() &&
+           createPostResources();
 }
 
 void Renderer::Impl::releaseTargets() {
     gfx::destroy(sceneFbo);
     gfx::destroy(sceneColor);
     gfx::destroy(sceneDepth);
+    releasePostTargets();
 }
 
 bool Renderer::Impl::ensureTargets() {
@@ -55,6 +56,7 @@ bool Renderer::Impl::ensureTargets() {
         releaseTargets();
         return false;
     }
+    createPostTargets();
     return true;
 }
 
@@ -355,14 +357,10 @@ void Renderer::Impl::renderFrame(const Scene& scene, const Camera& camera, const
     }
     drawItems(blended, frustum, true);
 
-    if (target) gfx::bindFramebuffer(*target);
-    else gfx::bindExternalFramebuffer(external);
-    gfx::viewport(0, 0, width, height);
-    gfx::setState({});
-    gfx::useProgram(composeProgram);
-    gfx::setInt(composeProgram, "uScene", 0);
-    gfx::bindTexture(0, sceneColor);
-    gfx::drawFullscreen(emptyVao);
+    const auto now = std::chrono::steady_clock::now();
+    const float seconds = std::clamp(std::chrono::duration<float>(now - lastFrame).count(), 0.0f, 0.25f);
+    lastFrame = now;
+    postProcess(seconds, target, external);
 }
 
 void Renderer::Impl::release() {
@@ -376,7 +374,7 @@ void Renderer::Impl::release() {
     for (gfx::Program* p : {&equirectProgram, &irradianceProgram, &prefilterProgram, &lutProgram, &skyProgram})
         gfx::destroy(*p);
     gfx::destroy(sceneProgram);
-    gfx::destroy(composeProgram);
+    releasePost();
     gfx::destroy(textProgram);
     gfx::destroy(textVao);
     gfx::destroy(textVertices);
