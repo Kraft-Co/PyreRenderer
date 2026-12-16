@@ -1,7 +1,12 @@
 #pragma once
+#include <cstdint>
 #include <memory>
+#include <span>
 #include <string>
+#include <vector>
 
+#include <pyre/math.h>
+#include <pyre/scene.h>
 #include <pyre/types.h>
 
 namespace pyre {
@@ -14,8 +19,17 @@ struct RendererDesc {
     ProcLoader getProcAddress = nullptr; // defaults to the built-in loader
 };
 
+/// Numbers about the last frame.
+struct FrameStats {
+    float cpuMs = 0; // time spent inside render()
+    float gpuMs = 0; // 0 where the GPU cannot be timed (web)
+    int drawCalls = 0;
+    int triangles = 0;
+};
+
 /// Draws with the OpenGL context that is current on the calling thread.
 /// Create it after the context, use it and destroy it with that context current.
+/// Errors are reported through the log callback; failed loads return an invalid handle.
 class Renderer {
 public:
     explicit Renderer(const RendererDesc& desc = {});
@@ -27,9 +41,31 @@ public:
     bool ok() const;
     /// Sizes of zero are allowed (a minimised window); nothing is drawn until resized.
     void resize(int width, int height);
+
+    /// Loads glTF 2.0 (.gltf, .glb) or OBJ, with its materials and textures.
+    MeshHandle loadMesh(const std::string& utf8Path);
+    /// Indices are a triangle list.
+    MeshHandle createMesh(std::span<const Vertex> vertices, std::span<const std::uint32_t> indices);
+    Bounds meshBounds(MeshHandle mesh) const;
+
+    MaterialHandle createMaterial(const MaterialDesc& desc);
+    void updateMaterial(MaterialHandle material, const MaterialDesc& desc);
+
+    void destroy(MeshHandle mesh);
+    void destroy(MaterialHandle material);
+
+    /// Draws into the framebuffer that is bound when called. Changes OpenGL state.
+    void render(const Scene& scene, const Camera& camera);
+    /// Renders offscreen and returns width * height RGBA8 pixels, top row first.
+    bool renderToImage(const Scene& scene, const Camera& camera, std::vector<std::uint8_t>& rgba);
+
     void clear(float r, float g, float b);
+    /// Draws text over the current framebuffer (digits, letters and simple punctuation).
+    void drawText(int x, int y, const std::string& text, int pixelSize = 2);
     /// Writes the current framebuffer to a PNG.
     bool saveScreenshot(const std::string& utf8Path);
+
+    const FrameStats& stats() const;
 
 private:
     struct Impl;

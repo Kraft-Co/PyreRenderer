@@ -1,0 +1,91 @@
+#pragma once
+#include <memory>
+#include <string>
+#include <vector>
+
+#include <pyre/renderer.h>
+
+#include "asset/model.h"
+#include "gfx/gfx.h"
+
+namespace pyre {
+
+struct GpuPrimitive {
+    gfx::Buffer vertices, indices;
+    gfx::VertexArray vao;
+    std::uint32_t indexCount = 0;
+    std::uint32_t material = 0; // material handle id, 0 = default
+    Bounds bounds;
+};
+
+struct MeshResource {
+    std::vector<GpuPrimitive> primitives;
+    std::vector<std::uint32_t> materials; // handles created by loadMesh
+    std::vector<std::uint32_t> textures;
+    Bounds bounds;
+};
+
+struct DrawItem {
+    const GpuPrimitive* primitive;
+    const MaterialDesc* material;
+    Mat4 model;
+    Bounds bounds; // world space
+    float distance;
+};
+
+/// Slots are never reused, so a stale handle simply finds nothing.
+template <class T> struct Pool {
+    std::vector<std::unique_ptr<T>> items;
+    std::uint32_t add(T value) {
+        items.push_back(std::make_unique<T>(std::move(value)));
+        return static_cast<std::uint32_t>(items.size());
+    }
+    T* get(std::uint32_t id) const { return id && id <= items.size() ? items[id - 1].get() : nullptr; }
+    void remove(std::uint32_t id) {
+        if (id && id <= items.size()) items[id - 1].reset();
+    }
+};
+
+struct Renderer::Impl {
+    bool ok = false;
+    int width = 0, height = 0;
+    gfx::Caps caps;
+    FrameStats stats;
+    gfx::Timer timer;
+
+    Pool<MeshResource> meshes;
+    Pool<MaterialDesc> materials;
+    Pool<gfx::Texture> textures;
+    MaterialDesc defaultMaterial;
+
+    gfx::VertexArray emptyVao;
+    gfx::Program sceneProgram, composeProgram;
+
+    // HDR scene target
+    gfx::Framebuffer sceneFbo;
+    gfx::Texture sceneColor, sceneDepth;
+
+    // Text overlay
+    gfx::Program textProgram;
+    gfx::Buffer textVertices, textIndices;
+    gfx::VertexArray textVao;
+
+    std::vector<DrawItem> opaque, blended;
+
+    gfx::Program buildProgram(const char* name, const char* vs, const char* fs, const std::string& defines = {});
+    bool createPrograms();
+    bool ensureTargets();
+    void releaseTargets();
+    MeshHandle upload(const asset::Model& model);
+    GpuPrimitive uploadPrimitive(const asset::Primitive& p);
+    void destroyMesh(std::uint32_t id);
+    void collectDraws(const Scene& scene, const Camera& camera);
+    void renderFrame(const Scene& scene, const Camera& camera, const gfx::Framebuffer* target,
+                     std::uint32_t external);
+    void drawItems(const std::vector<DrawItem>& items, const Frustum& frustum, bool blendedPass);
+    void createTextResources();
+    void drawText(int x, int y, const std::string& text, int pixelSize);
+    void release();
+};
+
+} // namespace pyre

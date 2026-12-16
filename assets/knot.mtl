@@ -1,0 +1,6 @@
+newmtl glaze
+Kd 1 1 1
+Pr 0.25
+Pm 0
+map_Kd knot_color.png
+norm knot_normal.png

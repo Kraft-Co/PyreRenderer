@@ -70,7 +70,7 @@ inline Quat operator*(Quat a, Quat b) {
     return {a.w * b.x + a.x * b.w + a.y * b.z - a.z * b.y, a.w * b.y - a.x * b.z + a.y * b.w + a.z * b.x,
             a.w * b.z + a.x * b.y - a.y * b.x + a.z * b.w, a.w * b.w - a.x * b.x - a.y * b.y - a.z * b.z};
 }
-inline Quat normalize(Quat q) {
+inline Quat normalized(Quat q) { // not "normalize": braced lists would be ambiguous
     const float l = std::sqrt(q.x * q.x + q.y * q.y + q.z * q.z + q.w * q.w);
     return l > 1e-20f ? Quat{q.x / l, q.y / l, q.z / l, q.w / l} : Quat{};
 }
@@ -101,7 +101,7 @@ struct Mat4 {
     }
     static Mat4 scale(float s) { return scale({s, s, s}); }
     static Mat4 rotate(Quat q) {
-        q = normalize(q);
+        q = normalized(q);
         const float x = q.x, y = q.y, z = q.z, w = q.w;
         Mat4 m;
         m[0] = {1 - 2 * (y * y + z * z), 2 * (x * y + z * w), 2 * (x * z - y * w), 0};
