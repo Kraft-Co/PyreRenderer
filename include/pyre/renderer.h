@@ -2,9 +2,9 @@
 #include <memory>
 #include <string>
 
-#include <lumorel/types.h>
+#include <pyre/types.h>
 
-namespace lumorel {
+namespace pyre {
 
 struct RendererDesc {
     int width = 1280;
@@ -36,4 +36,4 @@ private:
     std::unique_ptr<Impl> m;
 };
 
-} // namespace lumorel
+} // namespace pyre

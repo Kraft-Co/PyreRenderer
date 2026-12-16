@@ -5,7 +5,7 @@
 #include <string>
 #include <vector>
 
-namespace lumorel::detail {
+namespace pyre::detail {
 
 /// Converts a UTF-8 string to a path, so non-ASCII names work on every platform.
 std::filesystem::path pathFromUtf8(const std::string& utf8);
@@ -16,4 +16,4 @@ bool readFile(const std::string& utf8Path, std::vector<std::uint8_t>& out, std::
               std::size_t maxBytes = std::size_t{1} << 30);
 bool writeFile(const std::string& utf8Path, const void* data, std::size_t size);
 
-} // namespace lumorel::detail
+} // namespace pyre::detail

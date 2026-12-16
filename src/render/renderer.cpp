@@ -1,4 +1,4 @@
-#include <lumorel/renderer.h>
+#include <pyre/renderer.h>
 
 #include <algorithm>
 #include <vector>
@@ -7,7 +7,7 @@
 #include "gfx/gfx.h"
 #include "image/png_write.h"
 
-namespace lumorel {
+namespace pyre {
 
 struct Renderer::Impl {
     bool ok = false;
@@ -62,4 +62,4 @@ bool Renderer::saveScreenshot(const std::string& path) {
     return true;
 }
 
-} // namespace lumorel
+} // namespace pyre

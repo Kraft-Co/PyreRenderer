@@ -49,7 +49,7 @@ public:
         wc.lpfnWndProc = &Win32Window::proc;
         wc.hInstance = instance;
         wc.hCursor = LoadCursorW(nullptr, reinterpret_cast<LPCWSTR>(IDC_ARROW));
-        wc.lpszClassName = L"LumorelExample";
+        wc.lpszClassName = L"PyreExample";
         RegisterClassW(&wc);
         const DWORD style = d.visible ? WS_OVERLAPPEDWINDOW : WS_POPUP;
         RECT r{0, 0, d.width, d.height};

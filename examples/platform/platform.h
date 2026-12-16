@@ -16,7 +16,7 @@ struct Input {
 };
 
 struct WindowDesc {
-    std::string title = "Lumorel";
+    std::string title = "Pyre";
     int width = 1280;
     int height = 720;
     bool visible = true;

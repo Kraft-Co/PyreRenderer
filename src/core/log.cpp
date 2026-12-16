@@ -2,7 +2,7 @@
 
 #include <cstdio>
 
-namespace lumorel::detail {
+namespace pyre::detail {
 namespace {
 LogFn g_fn = nullptr;
 void* g_user = nullptr;
@@ -19,7 +19,7 @@ void logMessage(LogLevel level, const std::string& message) {
         return;
     }
     static const char* names[] = {"info", "warning", "error"};
-    std::fprintf(stderr, "[lumorel %s] %s\n", names[static_cast<int>(level)], message.c_str());
+    std::fprintf(stderr, "[pyre %s] %s\n", names[static_cast<int>(level)], message.c_str());
 }
 
-} // namespace lumorel::detail
+} // namespace pyre::detail

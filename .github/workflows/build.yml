@@ -12,7 +12,7 @@ jobs:
       - name: Install GL headers
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y libgl-dev
-      - run: cmake -B build -DCMAKE_BUILD_TYPE=Release -DLUMOREL_WERROR=ON
+      - run: cmake -B build -DCMAKE_BUILD_TYPE=Release -DPYRE_WERROR=ON
       - run: cmake --build build --config Release --parallel
       # Hosted runners have no OpenGL 3.3 context, so render tests report "skipped".
       - run: ctest --test-dir build -C Release --output-on-failure

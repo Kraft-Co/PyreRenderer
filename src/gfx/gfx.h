@@ -6,9 +6,9 @@
 #include <initializer_list>
 #include <string>
 
-#include <lumorel/types.h>
+#include <pyre/types.h>
 
-namespace lumorel::gfx {
+namespace pyre::gfx {
 
 struct Caps {
     int maxTextureSize = 0;
@@ -143,4 +143,4 @@ void beginTimer(Timer& t);
 void endTimer(Timer& t);
 void destroy(Timer& t);
 
-} // namespace lumorel::gfx
+} // namespace pyre::gfx

@@ -13,11 +13,11 @@ extern "C" void* eglGetProcAddress(const char* name);
 #include <dlfcn.h>
 #endif
 
-namespace lumorel::gfx::gl {
+namespace pyre::gfx::gl {
 
-#define LR_GL_DEFINE(req, ret, name, args) PFN_##name name = nullptr;
-LR_GL_FUNCTIONS(LR_GL_DEFINE)
-#undef LR_GL_DEFINE
+#define PYRE_GL_DEFINE(req, ret, name, args) PFN_##name name = nullptr;
+PYRE_GL_FUNCTIONS(PYRE_GL_DEFINE)
+#undef PYRE_GL_DEFINE
 
 namespace {
 
@@ -63,7 +63,7 @@ const char* load(ProcLoader loader) {
     if (!loader) loader = platformProc;
     const char* missing = nullptr;
     char full[64];
-#define LR_GL_LOAD(req, ret, fn, args)                                   \
+#define PYRE_GL_LOAD(req, ret, fn, args)                                   \
     {                                                                    \
         const char* src = "gl" #fn;                                      \
         int i = 0;                                                       \
@@ -72,9 +72,9 @@ const char* load(ProcLoader loader) {
         fn = reinterpret_cast<PFN_##fn>(loader(full));                   \
         if (!fn && req && !missing) missing = "gl" #fn;                  \
     }
-    LR_GL_FUNCTIONS(LR_GL_LOAD)
-#undef LR_GL_LOAD
+    PYRE_GL_FUNCTIONS(PYRE_GL_LOAD)
+#undef PYRE_GL_LOAD
     return missing;
 }
 
-} // namespace lumorel::gfx::gl
+} // namespace pyre::gfx::gl

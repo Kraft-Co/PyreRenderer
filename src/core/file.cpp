@@ -3,7 +3,7 @@
 #include <fstream>
 #include <system_error>
 
-namespace lumorel::detail {
+namespace pyre::detail {
 
 std::filesystem::path pathFromUtf8(const std::string& utf8) {
     try {
@@ -48,4 +48,4 @@ bool writeFile(const std::string& utf8Path, const void* data, std::size_t size) 
     return static_cast<bool>(out);
 }
 
-} // namespace lumorel::detail
+} // namespace pyre::detail

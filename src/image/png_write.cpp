@@ -5,7 +5,7 @@
 
 #include "core/file.h"
 
-namespace lumorel::image {
+namespace pyre::image {
 namespace {
 
 std::uint32_t crc32(const std::uint8_t* p, std::size_t n) {
@@ -145,4 +145,4 @@ bool writePNG(const std::string& path, int width, int height, const std::uint8_t
     return !data.empty() && detail::writeFile(path, data.data(), data.size());
 }
 
-} // namespace lumorel::image
+} // namespace pyre::image

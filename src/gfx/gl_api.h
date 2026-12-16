@@ -1,18 +1,18 @@
 #pragma once
-// Private OpenGL declarations: types, the constants Lumorel uses, and the function table.
+// Private OpenGL declarations: types, the constants Pyre uses, and the function table.
 // Values come from the Khronos OpenGL 3.3 and OpenGL ES 3.0 specifications.
 #include <cstddef>
 #include <cstdint>
 
-#include <lumorel/types.h>
+#include <pyre/types.h>
 
 #if defined(_WIN32)
-#define LR_GLAPI __stdcall
+#define PYRE_GLAPI __stdcall
 #else
-#define LR_GLAPI
+#define PYRE_GLAPI
 #endif
 
-namespace lumorel::gfx::gl {
+namespace pyre::gfx::gl {
 
 using Enum = unsigned int;
 using Bool = unsigned char;
@@ -71,7 +71,7 @@ constexpr Uint INVALID_INDEX = 0xFFFFFFFFu;
 constexpr Enum TIME_ELAPSED = 0x88BF, QUERY_RESULT = 0x8866, QUERY_RESULT_AVAILABLE = 0x8867;
 
 // X(required, return type, name, parameters)
-#define LR_GL_FUNCTIONS(X)                                                                          \
+#define PYRE_GL_FUNCTIONS(X)                                                                          \
     X(true, void, ActiveTexture, (Enum))                                                            \
     X(true, void, AttachShader, (Uint, Uint))                                                       \
     X(true, void, BeginQuery, (Enum, Uint))                                                         \
@@ -151,14 +151,14 @@ constexpr Enum TIME_ELAPSED = 0x88BF, QUERY_RESULT = 0x8866, QUERY_RESULT_AVAILA
     X(true, void, VertexAttribPointer, (Uint, Int, Enum, Bool, Sizei, const void*))                 \
     X(true, void, Viewport, (Int, Int, Sizei, Sizei))
 
-#define LR_GL_DECLARE(req, ret, name, args) \
-    using PFN_##name = ret(LR_GLAPI*) args; \
+#define PYRE_GL_DECLARE(req, ret, name, args) \
+    using PFN_##name = ret(PYRE_GLAPI*) args; \
     extern PFN_##name name;
-LR_GL_FUNCTIONS(LR_GL_DECLARE)
-#undef LR_GL_DECLARE
+PYRE_GL_FUNCTIONS(PYRE_GL_DECLARE)
+#undef PYRE_GL_DECLARE
 
 /// Fills the function table. A null loader uses the platform's own lookup.
 /// On failure returns the name of the first missing function, otherwise nullptr.
 const char* load(ProcLoader loader);
 
-} // namespace lumorel::gfx::gl
+} // namespace pyre::gfx::gl

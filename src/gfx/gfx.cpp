@@ -6,7 +6,7 @@
 
 #include "gfx/gl_api.h"
 
-namespace lumorel::gfx {
+namespace pyre::gfx {
 namespace {
 
 Caps g_caps;
@@ -87,11 +87,11 @@ std::string shaderHeader(bool fragment) {
     std::string h = "#version 300 es\nprecision highp float;\nprecision highp int;\n"
                     "precision highp sampler2D;\nprecision highp samplerCube;\n"
                     "precision highp sampler2DArray;\nprecision highp sampler2DArrayShadow;\n"
-                    "precision highp usampler2D;\n#define LR_ES 1\n";
+                    "precision highp usampler2D;\n#define PYRE_ES 1\n";
 #else
     std::string h = "#version 330 core\n";
 #endif
-    h += fragment ? "#define LR_FRAGMENT 1\n" : "#define LR_VERTEX 1\n";
+    h += fragment ? "#define PYRE_FRAGMENT 1\n" : "#define PYRE_VERTEX 1\n";
     return h;
 }
 
@@ -486,4 +486,4 @@ void destroy(Timer& t) {
     t = Timer{};
 }
 
-} // namespace lumorel::gfx
+} // namespace pyre::gfx

@@ -1,8 +1,8 @@
-// The smallest Lumorel program: open a window and clear it.
+// The smallest Pyre program: open a window and clear it.
 #include <cmath>
 #include <string>
 
-#include <lumorel/renderer.h>
+#include <pyre/renderer.h>
 
 #include "platform.h"
 
@@ -12,9 +12,9 @@ int main(int argc, char** argv) {
     for (std::size_t i = 0; i + 1 < args.size(); ++i)
         if (args[i] == "--screenshot") screenshot = args[i + 1];
 
-    auto window = platform::createWindow({.title = "Lumorel - clear", .visible = screenshot.empty()});
+    auto window = platform::createWindow({.title = "Pyre - clear", .visible = screenshot.empty()});
     if (!window) return 1;
-    lumorel::Renderer renderer;
+    pyre::Renderer renderer;
     if (!renderer.ok()) return 1;
 
     int exitCode = 0;

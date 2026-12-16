@@ -1,7 +1,7 @@
 #pragma once
 #include <cstdint>
 
-namespace lumorel {
+namespace pyre {
 
 enum class LogLevel { Info, Warning, Error };
 using LogFn = void (*)(LogLevel level, const char* message, void* user);
@@ -26,4 +26,4 @@ struct EnvironmentHandle {
     bool valid() const { return id != 0; }
 };
 
-} // namespace lumorel
+} // namespace pyre
