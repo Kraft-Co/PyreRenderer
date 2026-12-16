@@ -26,6 +26,7 @@ int main(int argc, char** argv) {
                                           .range = 14});
         c.scene.addLight(pyre::PointLight{.position = {4, -2, 3}, .color = {1.0f, 0.5f, 0.3f}, .intensity = 25,
                                           .range = 14});
+        c.scene.setEnvironment(c.renderer.loadHDR(c.assets + "sky.hdr"));
         c.camera.position = {0, 0, 9.5f};
         return true;
     };

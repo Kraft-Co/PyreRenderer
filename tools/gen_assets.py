@@ -406,11 +406,78 @@ def hall():
     g.write(os.path.join(OUT, "hall.glb"))
 
 
+def sky():
+    """An evening sky with a sun, a few buildings on the horizon and a warm ground."""
+    width, height = 1024, 512
+    sun = (0.45, 0.55, 0.70)
+    sl = math.sqrt(sum(v * v for v in sun))
+    sun = tuple(v / sl for v in sun)
+    clouds = fbm(256, 4, 90, 5)
+    rnd = random.Random(8)
+    towers = [(rnd.random(), rnd.uniform(0.008, 0.03), rnd.uniform(0.02, 0.16)) for _ in range(40)]
+    skyline = [max([h for c, w, h in towers if abs((x / width - c + 0.5) % 1 - 0.5) < w], default=0.0)
+               for x in range(width)]
+
+    def rgbe(c):
+        m = max(c)
+        if m < 1e-32:
+            return (0, 0, 0, 0)
+        frac, e = math.frexp(m)
+        s = frac * 256 / m
+        return (int(c[0] * s), int(c[1] * s), int(c[2] * s), e + 128)
+
+    out = bytearray(b"#?RADIANCE\nFORMAT=32-bit_rle_rgbe\n\n" + b"-Y %d +X %d\n" % (height, width))
+    for y in range(height):
+        theta = (y + 0.5) / height * math.pi
+        up, ring = math.cos(theta), math.sin(theta)
+        row = []
+        for x in range(width):
+            phi = ((x + 0.5) / width - 0.5) * 2 * math.pi
+            d = (ring * math.cos(phi), up, ring * math.sin(phi))
+            if up >= 0:
+                t = (1 - up) ** 3
+                c = [0.14 + 0.75 * t, 0.27 + 0.45 * t, 0.62 + 0.10 * t]
+                n = clouds[(int(y * 1.6) % 256) * 256 + (x // 4) % 256]
+                cover = max(0.0, min(1.0, (n - 0.52) * 4)) * min(1.0, up * 6)
+                c = [v + (target - v) * cover for v, target in zip(c, (1.15, 1.0, 0.92))]
+                align = max(0.0, sum(a * b for a, b in zip(d, sun)))
+                glow = align ** 300 * 8 + align ** 12 * 0.5
+                disc = 450.0 if align > 0.9996 else 0.0
+                c = [v + (glow + disc) * k for v, k in zip(c, (1.0, 0.82, 0.58))]
+                if up < skyline[x]:
+                    lit = (x // 3 * 7 + y // 4 * 13) % 29 == 0
+                    c = [2.4, 1.7, 0.8] if lit else [0.035, 0.04, 0.055]
+            else:
+                t = min(1.0, -up * 5)
+                c = [0.34 - 0.22 * t, 0.27 - 0.18 * t, 0.20 - 0.14 * t]
+            row.append(rgbe(c))
+        out += bytes([2, 2, width >> 8, width & 255])
+        for channel in range(4):
+            values, x = [p[channel] for p in row], 0
+            while x < width:
+                run = 1
+                while x + run < width and run < 127 and values[x + run] == values[x]:
+                    run += 1
+                if run > 2:
+                    out += bytes([128 + run, values[x]])
+                    x += run
+                    continue
+                end = x
+                while end < width and end - x < 128 and not (
+                        end + 2 < width and values[end] == values[end + 1] == values[end + 2]):
+                    end += 1
+                out += bytes([end - x]) + bytes(values[x:end])
+                x = end
+    with open(os.path.join(OUT, "sky.hdr"), "wb") as f:
+        f.write(out)
+
+
 def main():
     os.makedirs(OUT, exist_ok=True)
     lantern()
     knot_obj()
     hall()
+    sky()
     print("assets written to", OUT)
 
 

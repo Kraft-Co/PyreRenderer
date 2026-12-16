@@ -29,6 +29,11 @@ uniform vec3 uSunDirection[4];
 uniform vec3 uSunColor[4];
 uniform int uLightCount;
 uniform vec3 uAmbient;
+uniform int uHasEnvironment;
+uniform float uEnvironmentIntensity;
+uniform samplerCube uIrradiance;
+uniform samplerCube uPrefiltered;
+uniform sampler2D uBrdfLut;
 
 out vec4 oColor;
 
@@ -79,6 +84,22 @@ vec3 punctualLight(Surface s, int index) {
     return brdf(s, L, colorType.rgb * attenuation);
 }
 
+// Split-sum image based lighting with compensation for energy lost to multiple scattering.
+vec3 environmentLight(Surface s) {
+    vec2 ab = texture(uBrdfLut, vec2(s.NdotV, s.roughness)).rg;
+    vec3 fresnel = max(vec3(1.0 - s.roughness), s.f0) - s.f0;
+    vec3 kS = s.f0 + fresnel * pow(1.0 - s.NdotV, 5.0);
+    vec3 single = kS * ab.x + ab.y;
+    float missing = 1.0 - (ab.x + ab.y);
+    vec3 average = s.f0 + (1.0 - s.f0) / 21.0;
+    vec3 multiple = missing * single * average / (1.0 - average * missing);
+    vec3 R = reflect(-s.V, s.N);
+    vec3 radiance = textureLod(uPrefiltered, R, s.roughness * 5.0).rgb;
+    vec3 irradiance = texture(uIrradiance, s.N).rgb;
+    vec3 diffuse = s.diffuse * (1.0 - single - multiple);
+    return (single * radiance + (multiple + diffuse) * irradiance) * uEnvironmentIntensity;
+}
+
 void main() {
     vec4 base = uBaseColor * vColor * texture(uBaseColorMap, vUV);
     if (base.a < uAlphaCutoff) discard;
@@ -118,7 +139,8 @@ void main() {
     vec3 color = vec3(0.0);
     for (int i = 0; i < uSunCount; ++i) color += brdf(s, -uSunDirection[i], uSunColor[i]);
     for (int i = 0; i < uLightCount; ++i) color += punctualLight(s, i);
-    color += uAmbient * (s.diffuse + s.f0 * 0.5) * occlusion;
+    vec3 indirect = uHasEnvironment != 0 ? environmentLight(s) : uAmbient * (s.diffuse + s.f0 * 0.5);
+    color += indirect * occlusion;
     color += uEmissive * texture(uEmissiveMap, vUV).rgb;
     oColor = vec4(color, base.a);
 }

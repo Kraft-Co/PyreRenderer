@@ -53,12 +53,17 @@ public:
     /// `rgba` holds width * height pixels, top row first.
     TextureHandle createTexture(int width, int height, const std::uint8_t* rgba,
                                 ColorSpace space = ColorSpace::SRGB);
+    /// Loads a Radiance .hdr environment map and prepares it for lighting.
+    EnvironmentHandle loadHDR(const std::string& utf8Path);
+    /// `rgba` is an equirectangular image of linear floats, top row first.
+    EnvironmentHandle createEnvironment(int width, int height, const float* rgba);
     MaterialHandle createMaterial(const MaterialDesc& desc);
     void updateMaterial(MaterialHandle material, const MaterialDesc& desc);
 
     void destroy(MeshHandle mesh);
     void destroy(MaterialHandle material);
     void destroy(TextureHandle texture);
+    void destroy(EnvironmentHandle environment);
 
     /// Draws into the framebuffer that is bound when called. Changes OpenGL state.
     void render(const Scene& scene, const Camera& camera);

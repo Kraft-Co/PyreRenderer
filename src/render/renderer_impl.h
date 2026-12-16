@@ -25,6 +25,10 @@ struct MeshResource {
     Bounds bounds;
 };
 
+struct Environment {
+    gfx::Texture sky, irradiance, prefiltered;
+};
+
 struct DrawItem {
     const GpuPrimitive* primitive;
     const MaterialDesc* material;
@@ -62,6 +66,10 @@ struct Renderer::Impl {
     std::vector<float> lightTexels;
     int lightCount = 0;
 
+    Pool<Environment> environments;
+    gfx::Program equirectProgram, irradianceProgram, prefilterProgram, lutProgram, skyProgram;
+    gfx::Texture brdfLut, blackCube;
+
     gfx::VertexArray emptyVao;
     gfx::Program sceneProgram, composeProgram;
 
@@ -96,6 +104,11 @@ struct Renderer::Impl {
     void createTextResources();
     void drawText(int x, int y, const std::string& text, int pixelSize);
     void release();
+    bool createEnvironmentPrograms();
+    void createBrdfLut();
+    std::uint32_t createEnvironment(int width, int height, const float* rgba);
+    void destroyEnvironment(std::uint32_t id);
+    void drawSky(const Environment& env, const Mat4& view, const Mat4& proj, float intensity);
 };
 
 } // namespace pyre

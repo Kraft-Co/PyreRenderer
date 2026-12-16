@@ -20,7 +20,7 @@ int main(int argc, char** argv) {
         c.camera.farPlane = r * 40.0f;
         c.scene.addLight(pyre::DirectionalLight{
             .direction = {-0.4f, -1.0f, -0.6f}, .intensity = 3.0f, .castShadows = true});
-        c.scene.ambient = {0.12f, 0.13f, 0.15f};
+        c.scene.setEnvironment(c.renderer.loadHDR(c.assets + "sky.hdr"));
         return true;
     };
     return app::run(argc, argv, demo);

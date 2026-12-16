@@ -27,7 +27,7 @@ bool Renderer::Impl::createPrograms() {
     sceneProgram = buildProgram("scene", shaders::kSceneVS, shaders::kSceneFS);
     composeProgram = buildProgram("compose", shaders::kFullscreenVS, shaders::kComposeFS);
     textProgram = buildProgram("text", shaders::kTextVS, shaders::kTextFS);
-    return sceneProgram.id && composeProgram.id && textProgram.id;
+    return sceneProgram.id && composeProgram.id && textProgram.id && createEnvironmentPrograms();
 }
 
 void Renderer::Impl::releaseTargets() {
@@ -312,8 +312,22 @@ void Renderer::Impl::renderFrame(const Scene& scene, const Camera& camera, const
     for (int i = 0; i < 5; ++i) gfx::setInt(sceneProgram, maps[i], i);
     gfx::setInt(sceneProgram, "uLightData", 5);
     gfx::bindTexture(5, lightData);
+    const Environment* env = environments.get(scene.environment.id);
+    gfx::setInt(sceneProgram, "uIrradiance", 6);
+    gfx::setInt(sceneProgram, "uPrefiltered", 7);
+    gfx::setInt(sceneProgram, "uBrdfLut", 8);
+    gfx::bindTexture(6, env ? env->irradiance : blackCube);
+    gfx::bindTexture(7, env ? env->prefiltered : blackCube);
+    gfx::bindTexture(8, brdfLut);
+    gfx::setInt(sceneProgram, "uHasEnvironment", env ? 1 : 0);
+    gfx::setFloat(sceneProgram, "uEnvironmentIntensity", scene.environmentIntensity);
     const Frustum frustum(viewProj);
     drawItems(opaque, frustum, false);
+    if (env && scene.drawSky) {
+        drawSky(*env, view, proj, scene.environmentIntensity);
+        gfx::useProgram(sceneProgram);
+        // The sky pass used unit 0; material binding restores it per draw.
+    }
     drawItems(blended, frustum, true);
 
     if (target) gfx::bindFramebuffer(*target);
@@ -332,6 +346,10 @@ void Renderer::Impl::release() {
         if (t) gfx::destroy(*t);
     releaseTargets();
     for (gfx::Texture* t : {&white, &flatNormal, &pink, &lightData}) gfx::destroy(*t);
+    for (std::uint32_t i = 1; i <= environments.items.size(); ++i) destroyEnvironment(i);
+    for (gfx::Texture* t : {&brdfLut, &blackCube}) gfx::destroy(*t);
+    for (gfx::Program* p : {&equirectProgram, &irradianceProgram, &prefilterProgram, &lutProgram, &skyProgram})
+        gfx::destroy(*p);
     gfx::destroy(sceneProgram);
     gfx::destroy(composeProgram);
     gfx::destroy(textProgram);
@@ -358,6 +376,19 @@ Renderer::Renderer(const RendererDesc& desc) : m(std::make_unique<Impl>()) {
     m->createTextResources();
     m->createFallbackTextures();
     m->ok = m->createPrograms();
+    if (m->ok) {
+        m->createBrdfLut();
+        gfx::TextureDesc cube;
+        cube.type = gfx::TextureType::Cube;
+        cube.format = gfx::Format::RGBA16F;
+        m->blackCube = gfx::createTexture(cube);
+        gfx::Framebuffer fbo = gfx::createFramebuffer();
+        for (int face = 0; face < 6; ++face) {
+            gfx::attachColor(fbo, m->blackCube, 0, face);
+            gfx::clearColor(0, 0, 0, 1);
+        }
+        gfx::destroy(fbo);
+    }
     resize(desc.width, desc.height);
 }
 
@@ -446,6 +477,44 @@ TextureHandle Renderer::loadTexture(const std::string& path, ColorSpace space) {
 void Renderer::destroy(TextureHandle texture) {
     if (gfx::Texture* t = m->textures.get(texture.id)) gfx::destroy(*t);
     m->textures.remove(texture.id);
+}
+
+EnvironmentHandle Renderer::createEnvironment(int width, int height, const float* rgba) {
+    if (!m->ok || !rgba || width <= 0 || height <= 0 || width > m->caps.maxTextureSize ||
+        height > m->caps.maxTextureSize) {
+        detail::logError("createEnvironment: bad arguments");
+        return {};
+    }
+    try {
+        const std::uint32_t external = gfx::currentFramebuffer();
+        const EnvironmentHandle handle{m->createEnvironment(width, height, rgba)};
+        gfx::bindExternalFramebuffer(external);
+        return handle;
+    } catch (const std::exception& e) {
+        detail::logError(std::string("createEnvironment: ") + e.what());
+        return {};
+    }
+}
+
+EnvironmentHandle Renderer::loadHDR(const std::string& path) {
+    if (!m->ok) return {};
+    try {
+        std::vector<std::uint8_t> file;
+        image::HdrImage img;
+        std::string error;
+        if (!detail::readFile(path, file, error, std::size_t{512} << 20) || !image::decodeHDR(file, img, error)) {
+            detail::logError(path + ": " + error);
+            return {};
+        }
+        return createEnvironment(img.width, img.height, img.rgba.data());
+    } catch (const std::exception& e) {
+        detail::logError(path + ": " + e.what());
+        return {};
+    }
+}
+
+void Renderer::destroy(EnvironmentHandle environment) {
+    if (m->ok) m->destroyEnvironment(environment.id);
 }
 
 MaterialHandle Renderer::createMaterial(const MaterialDesc& desc) {
