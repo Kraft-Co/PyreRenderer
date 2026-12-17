@@ -35,6 +35,8 @@ struct MaterialDesc {
     AlphaMode alphaMode = AlphaMode::Opaque;
     float alphaCutoff = 0.5f;
     bool doubleSided = false;
+    /// 0..1: how strongly smooth parts of this surface mirror the scene (needs Scene::planarReflection).
+    float planarReflection = 0.0f;
 };
 
 /// `direction` points the way the light travels.
@@ -102,6 +104,14 @@ public:
     bool drawSky = true;
     Vec3 background{0.02f, 0.02f, 0.025f}; // used when there is no environment
     Vec3 ambient{0.03f, 0.03f, 0.03f};     // used when there is no environment
+    /// Mirror reflections in horizontal surfaces at `reflectionHeight` (wet roads, polished floors).
+    /// Materials opt in with MaterialDesc::planarReflection. Costs about one more scene pass.
+    bool planarReflection = false;
+    float reflectionHeight = 0.0f;
+    /// Distance fog, thicker near the ground. density 0 turns it off.
+    Vec3 fogColor{0.5f, 0.5f, 0.55f};
+    float fogDensity = 0.0f;
+    float fogHeightFalloff = 0.0f; // 0: the same everywhere; larger: hugs the ground
 };
 
 } // namespace pyre

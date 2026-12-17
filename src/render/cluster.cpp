@@ -24,7 +24,7 @@ void buildClusters(std::span<const ViewLight> lights, float zNear, float zFar, f
         const int z0 = clusterSlice(depth - r, zNear, zFar), z1 = clusterSlice(depth + r, zNear, zFar);
         for (int z = z0; z <= z1; ++z) {
             const float d0 = sliceDepth(z), d1 = sliceDepth(z + 1);
-            // The columns the sphere can reach at either face of the slice.
+            // Columns the sphere reaches at the near and far face of the slice.
             const auto range = [&](float p, float tanHalf, int cells, int& first, int& last) {
                 const float lo = std::min((p - r) / (d0 * tanHalf), (p - r) / (d1 * tanHalf));
                 const float hi = std::max((p + r) / (d0 * tanHalf), (p + r) / (d1 * tanHalf));

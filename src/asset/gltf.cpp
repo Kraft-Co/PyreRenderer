@@ -438,7 +438,7 @@ struct Loader {
     bool node(long long index, const Mat4& parent, int depth, std::size_t& visited) {
         const Value& nodes = doc["nodes"];
         if (index < 0 || static_cast<std::size_t>(index) >= nodes.size()) return fail("missing node");
-        // The node graph must be a tree; a cycle or heavy sharing would recurse forever.
+        // Nodes must form a tree, or a cycle recurses forever.
         if (depth > kMaxNodeDepth || ++visited > nodes.size()) return fail("node hierarchy is not a tree");
         const Value& n = nodes[static_cast<std::size_t>(index)];
         Mat4 local;

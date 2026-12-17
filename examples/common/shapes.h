@@ -87,4 +87,52 @@ inline pyre::MeshHandle boxTiled(pyre::Renderer& r, pyre::Vec3 size, float tile)
     return r.createMesh(v, idx);
 }
 
+/// A flat rectangle facing +Z, `w` by `h`, with the texture repeated uRep by vRep times.
+inline pyre::MeshHandle plane(pyre::Renderer& r, float w, float h, float uRep = 1.0f, float vRep = 1.0f) {
+    pyre::Vertex v[4];
+    for (int i = 0; i < 4; ++i) {
+        const float cu = (i == 1 || i == 2) ? 1.0f : -1.0f, cv = i >= 2 ? 1.0f : -1.0f;
+        v[i].position = {cu * w * 0.5f, cv * h * 0.5f, 0};
+        v[i].normal = {0, 0, 1};
+        v[i].uv = {(cu * 0.5f + 0.5f) * uRep, (0.5f - cv * 0.5f) * vRep};
+    }
+    const std::uint32_t idx[6] = {0, 1, 2, 0, 2, 3};
+    return r.createMesh(v, idx);
+}
+
+/// An upright cylinder from y = 0 to y = height, closed at the top.
+inline pyre::MeshHandle cylinder(pyre::Renderer& r, float radius, float height, int segments = 24) {
+    std::vector<pyre::Vertex> v;
+    std::vector<std::uint32_t> idx;
+    for (int i = 0; i <= segments; ++i) {
+        const float a = static_cast<float>(i) / static_cast<float>(segments) * 2 * pyre::kPi;
+        const pyre::Vec3 n{std::sin(a), 0, std::cos(a)};
+        for (int k = 0; k < 2; ++k) {
+            pyre::Vertex p;
+            p.position = {n.x * radius, k ? height : 0.0f, n.z * radius};
+            p.normal = n;
+            p.tangent = {std::cos(a), 0, -std::sin(a), 1};
+            p.uv = {static_cast<float>(i) / static_cast<float>(segments), static_cast<float>(1 - k)};
+            v.push_back(p);
+        }
+    }
+    for (std::uint32_t i = 0; i < static_cast<std::uint32_t>(segments); ++i) {
+        const std::uint32_t a = i * 2;
+        for (const std::uint32_t k : {a, a + 1, a + 2, a + 2, a + 1, a + 3}) idx.push_back(k);
+    }
+    const auto centre = static_cast<std::uint32_t>(v.size());
+    pyre::Vertex top;
+    top.position = {0, height, 0};
+    v.push_back(top);
+    for (int i = 0; i <= segments; ++i) {
+        const float a = static_cast<float>(i) / static_cast<float>(segments) * 2 * pyre::kPi;
+        pyre::Vertex p;
+        p.position = {std::sin(a) * radius, height, std::cos(a) * radius};
+        v.push_back(p);
+    }
+    for (std::uint32_t i = 0; i < static_cast<std::uint32_t>(segments); ++i)
+        for (const std::uint32_t k : {centre, centre + 2 + i, centre + 1 + i}) idx.push_back(k);
+    return r.createMesh(v, idx);
+}
+
 } // namespace shapes

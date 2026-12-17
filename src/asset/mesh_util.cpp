@@ -40,7 +40,7 @@ void computeTangents(Primitive& p) {
         const Vec3 n = v.normal;
         const Vec3 any = std::fabs(n.x) < 0.9f ? Vec3{1, 0, 0} : Vec3{0, 1, 0};
         const Vec3 t = normalize(tan[i] - n * dot(n, tan[i]), normalize(any - n * dot(n, any)));
-        // UVs grow downwards in glTF, so the +Y axis of a normal map runs against V.
+        // V points down in glTF, so +Y in a normal map runs against V.
         const float w = dot(cross(n, t), bitan[i]) < 0.0f ? 1.0f : -1.0f;
         v.tangent = {t.x, t.y, t.z, w};
     }

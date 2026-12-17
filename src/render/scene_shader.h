@@ -30,6 +30,15 @@ uniform vec3 uSunColor[4];
 uniform usampler2D uClusterRanges;
 uniform usampler2D uClusterIndices;
 uniform vec2 uScreen;
+uniform sampler2D uReflection;   // the scene seen from below the mirror plane, upside down
+uniform sampler2D uAO;
+uniform int uHasReflection;
+uniform float uReflectivity;
+uniform int uClip;               // discard everything below uClipY (mirror pass)
+uniform float uClipY;
+uniform float uAoDirect;         // how much occlusion also dims direct light
+uniform vec4 uFog;          // colour, density
+uniform float uFogFalloff;
 uniform vec2 uSliceRange;   // near plane, slices per unit of log depth
 uniform vec3 uAmbient;
 uniform int uHasEnvironment;
@@ -72,7 +81,7 @@ vec3 brdf(Surface s, vec3 L, vec3 radiance) {
     return ((1.0 - F) * s.diffuse / PI + F * D * Vis) * radiance * NdotL;
 }
 
-// Nine hardware-filtered taps: a soft edge about four texels wide.
+// 3x3 taps of hardware filtering, so edges are about four texels soft.
 float filteredShadow(sampler2DArrayShadow map, vec3 uvw, float layer) {
     if (uvw.z >= 1.0) return 1.0;
     vec2 texel = 1.25 / vec2(textureSize(map, 0).xy);
@@ -85,7 +94,7 @@ float filteredShadow(sampler2DArrayShadow map, vec3 uvw, float layer) {
     return sum / 16.0;
 }
 
-// The point is pushed along the surface normal before the lookup to avoid acne.
+// The lookup point is moved along the normal to avoid shadow acne.
 float projectedShadow(sampler2DArrayShadow map, mat4 matrix, float layer, vec3 position, float bias) {
     vec4 p = matrix * vec4(position, 1.0);
     if (p.w <= 0.0) return 1.0;
@@ -106,7 +115,7 @@ float sunShadow(vec3 normal, vec3 L) {
     int c = depth < uCascadeSplit[0] ? 0 : depth < uCascadeSplit[1] ? 1 : depth < uCascadeSplit[2] ? 2 : 3;
     float NdotL = clamp(dot(normal, L), 0.0, 1.0);
     float lit = cascadeShadow(c, normal, NdotL);
-    // Cross-fade into the next cascade, and out at the shadow distance.
+    // Fade between cascades, and out at the shadow distance.
     float blend = smoothstep(uCascadeSplit[c] * 0.9, uCascadeSplit[c], depth);
     if (blend > 0.0) lit = mix(lit, c < 3 ? cascadeShadow(c + 1, normal, NdotL) : 1.0, blend);
     return lit;
@@ -148,7 +157,7 @@ vec3 punctualLight(Surface s, vec3 geometric, int index) {
     return brdf(s, L, colorType.rgb * attenuation);
 }
 
-// Split-sum image based lighting with compensation for energy lost to multiple scattering.
+// Split-sum IBL, plus a term for energy lost to multiple scattering.
 vec3 environmentLight(Surface s) {
     vec2 ab = texture(uBrdfLut, vec2(s.NdotV, s.roughness)).rg;
     vec3 fresnel = max(vec3(1.0 - s.roughness), s.f0) - s.f0;
@@ -165,12 +174,13 @@ vec3 environmentLight(Surface s) {
 }
 
 void main() {
+    if (uClip != 0 && vWorld.y < uClipY) discard;
     vec4 base = uBaseColor * vColor * texture(uBaseColorMap, vUV);
     if (base.a < uAlphaCutoff) discard;
 
     vec3 geometric = normalize(gl_FrontFacing ? vNormal : -vNormal);
     vec3 N = geometric;
-    // Sampled outside the branch so that mip selection stays well defined.
+    // Sampled outside the branch so derivatives (mip selection) stay valid.
     vec3 mapped = texture(uNormalMap, vUV).xyz * 2.0 - 1.0;
     if (uHasNormalMap != 0) {
         vec3 T = vTangent.xyz - geometric * dot(geometric, vTangent.xyz);
@@ -186,7 +196,7 @@ void main() {
     vec3 mr = texture(uMetalRoughMap, vUV).rgb;
     float metallic = clamp(uMaterial.x * mr.b, 0.0, 1.0);
     float roughness = clamp(uMaterial.y * mr.g, 0.045, 1.0);
-    // Widen very sharp highlights where the normal changes quickly across a pixel.
+    // Roughen highlights where the normal changes fast across a pixel.
     vec3 dnx = dFdx(N), dny = dFdy(N);
     roughness = sqrt(min(roughness * roughness + min(0.25 * (dot(dnx, dnx) + dot(dny, dny)), 0.18), 1.0));
 
@@ -214,9 +224,25 @@ void main() {
         uint light = texelFetch(uClusterIndices, ivec2(int(i % 1024u), int(i / 1024u)), 0).r;
         color += punctualLight(s, geometric, int(light));
     }
+    float ao = texture(uAO, gl_FragCoord.xy / uScreen).r;
+    color *= mix(1.0, ao, uAoDirect);
     vec3 indirect = uHasEnvironment != 0 ? environmentLight(s) : uAmbient * (s.diffuse + s.f0 * 0.5);
-    color += indirect * occlusion;
+    color += indirect * occlusion * ao;
+    if (uHasReflection != 0 && uReflectivity > 0.0 && geometric.y > 0.5) {
+        // The mirror picture is upside down.
+        vec2 uv = vec2(gl_FragCoord.x / uScreen.x, 1.0 - gl_FragCoord.y / uScreen.y);
+        uv += (N.xz - geometric.xz) * 0.08;
+        vec3 mirror = textureLod(uReflection, uv, s.roughness * 5.0).rgb;
+        float fresnel = 0.04 + 0.96 * pow(1.0 - s.NdotV, 5.0);
+        float glossy = 1.0 - smoothstep(0.08, 0.6, s.roughness);
+        color += mirror * fresnel * glossy * uReflectivity;
+    }
     color += uEmissive * texture(uEmissiveMap, vUV).rgb;
+    if (uFog.w > 0.0) {
+        float height = max(0.5 * (vWorld.y + uCameraPos.y), 0.0);
+        float amount = 1.0 - exp(-length(vWorld - uCameraPos) * uFog.w * exp(-height * uFogFalloff));
+        color = mix(color, uFog.rgb, amount);
+    }
     oColor = vec4(color, base.a);
 }
 )glsl";

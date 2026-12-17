@@ -11,7 +11,7 @@ and the sky) is produced by `tools/gen_assets.py`, and everything in `tests/data
 Windows GDI+ (`tools/decode_jpeg_refs.ps1`), used as an independent reference.
 
 **Published methods.** The code follows public specifications (Khronos glTF 2.0, PNG,
-RFC 1950/1951, ITU T.81, Radiance RGBE) and well known graphics literature (GGX,
+RFC 1950/1951, ITU T.81, Radiance RGBE) and well known graphics techniques (GGX,
 height-correlated Smith visibility, split-sum image based lighting, clustered shading,
-FXAA). The tone curve uses the five published constants of Krzysztof Narkowicz's ACES
+planar reflections, hemisphere ambient occlusion, FXAA). The tone curve uses the five published constants of Krzysztof Narkowicz's ACES
 filmic fit.

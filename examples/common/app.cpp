@@ -45,10 +45,10 @@ struct State {
     double last = 0, clock = 0, benchStart = 0;
     float smoothMs = 16, cpuSum = 0, gpuSum = 0;
     int gpuSamples = 0;
-    bool hud = true;
+    bool hud = true; // off in screenshots, so images carry no overlay text
 };
 
-// Static so it outlives main() on the web, where the browser drives the loop.
+// Static: on the web main() returns while the browser keeps calling the frame function.
 State s;
 
 bool makeRenderer() {
@@ -58,8 +58,8 @@ bool makeRenderer() {
     return s.demo.setup(*s.context);
 }
 
-// A lost context takes every GPU object with it. Release the renderer while the context is
-// still lost (deleting is then harmless), and build a new one when the context returns.
+// A lost context takes all GPU objects with it. Free the renderer while it is lost (deletes are
+// then harmless) and make a new one when the context comes back.
 void release() {
     if (!s.renderer) return;
     s.savedCamera = s.camera;
@@ -175,6 +175,7 @@ int run(int argc, char** argv, const Demo& demo) {
             desc.height = std::max(std::atoi(v.c_str() + std::min(v.size(), v.find('x') + 1)), 16);
         } else rest.push_back(args[i]);
     }
+    s.hud = s.screenshot.empty();
     desc.visible = s.screenshot.empty();
     desc.vsync = s.screenshot.empty() && !s.benchmark;
     s.window = platform::createWindow(desc);

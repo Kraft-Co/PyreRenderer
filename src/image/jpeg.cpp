@@ -444,7 +444,7 @@ bool decodeJPEG(std::span<const std::uint8_t> in, Image& out, std::string& error
             float s[3] = {0, 128, 128};
             for (std::size_t i = 0; i < d.components.size(); ++i) {
                 const Component& c = d.components[i];
-                // Bilinear chroma upsampling with centred samples.
+                // Bilinear chroma upsampling.
                 const float fx = (static_cast<float>(x) + 0.5f) * static_cast<float>(c.h) / static_cast<float>(d.hMax) - 0.5f;
                 const float fy = (static_cast<float>(y) + 0.5f) * static_cast<float>(c.v) / static_cast<float>(d.vMax) - 0.5f;
                 const int x0 = static_cast<int>(std::floor(fx)), y0 = static_cast<int>(std::floor(fy));

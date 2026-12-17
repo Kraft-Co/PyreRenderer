@@ -115,7 +115,7 @@ std::uint32_t Renderer::Impl::loadModelTexture(const asset::Model& model, const 
     loadedOk = loadedOk && image::decodeImage(bytes, img, error);
     if (!loadedOk) {
         detail::logWarn(source.name + ": " + error);
-        // Colour maps show the pink placeholder; data maps fall back to neutral.
+        // Colour maps get the pink placeholder, data maps a neutral value.
         if (space != ColorSpace::SRGB) return 0;
         std::uint8_t checker[8 * 8 * 4];
         for (int i = 0; i < 64; ++i) {
@@ -204,7 +204,7 @@ void Renderer::Impl::collectDraws(const Scene& scene, const Camera& camera) {
 void Renderer::Impl::bindMaterial(const MaterialDesc& mat) {
     const auto bind = [this](int unit, TextureHandle handle, const gfx::Texture& fallback) {
         const gfx::Texture* t = textures.get(handle.id);
-        // A handle that no longer names a texture is shown in pink.
+        // Stale handle: show pink.
         gfx::bindTexture(unit, t ? *t : handle.valid() ? pink : fallback);
     };
     bind(0, mat.baseColorMap, white);
@@ -218,6 +218,7 @@ void Renderer::Impl::bindMaterial(const MaterialDesc& mat) {
     gfx::setVec3(sceneProgram, "uEmissive", &mat.emissive.x);
     gfx::setFloat(sceneProgram, "uAlphaCutoff", mat.alphaMode == AlphaMode::Mask ? mat.alphaCutoff : -1.0f);
     gfx::setInt(sceneProgram, "uHasNormalMap", textures.get(mat.normalMap.id) ? 1 : 0);
+    gfx::setFloat(sceneProgram, "uReflectivity", std::clamp(mat.planarReflection, 0.0f, 1.0f));
 }
 
 void Renderer::Impl::uploadLights(const Scene& scene) {
@@ -291,11 +292,11 @@ void Renderer::Impl::assignLights(const Mat4& view, const Camera& camera, float 
     gfx::updateTexture(clusterIndices, 0, 0, 1024, static_cast<int>(rows), clusters.indices.data());
 }
 
-// Depth first, so that the shading pass runs once per visible pixel.
+// Depth only, so the shading pass runs once per pixel.
 void Renderer::Impl::depthPrepass(const Mat4& viewProj) {
     gfx::useProgram(shadowProgram);
     gfx::setInt(shadowProgram, "uBaseColorMap", 0);
-    // Uploads leave other textures on unit 0; WebGL rejects a draw whose sampler type differs.
+    // Uploads leave random textures on unit 0, and WebGL refuses a draw with the wrong sampler type.
     gfx::bindTexture(0, white);
     gfx::setMat4(shadowProgram, "uViewProj", viewProj.data());
     const Frustum frustum(viewProj);
@@ -341,7 +342,7 @@ void Renderer::Impl::drawItems(const std::vector<DrawItem>& items, const Frustum
 namespace {
 bool finite(Vec3 v) { return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z); }
 
-// Nonsense from the application must not turn into NaNs that index arrays.
+// Bad camera values would turn into NaNs and bad array indices.
 Camera sanitized(Camera c) {
     const Camera fallback;
     if (!finite(c.position) || !finite(c.target) || !finite(c.up)) {
@@ -356,29 +357,29 @@ Camera sanitized(Camera c) {
 }
 } // namespace
 
-void Renderer::Impl::renderFrame(const Scene& scene, const Camera& requested, const gfx::Framebuffer* target,
-                                 std::uint32_t external) {
-    const Camera camera = sanitized(requested);
+void Renderer::Impl::drawView(const Scene& scene, const Camera& camera, const Mat4& view, const Mat4& proj,
+                              bool reflection) {
     const float aspect = static_cast<float>(width) / static_cast<float>(height);
-    const Mat4 view = Mat4::lookAt(camera.position, camera.target, camera.up);
-    const Mat4 proj = Mat4::perspective(camera.fovY, aspect, camera.nearPlane, camera.farPlane);
     const Mat4 viewProj = proj * view;
-    collectDraws(scene, camera);
-    renderShadows(scene, camera, aspect);
-    uploadLights(scene); // after the shadows, which assign layers to lights
-
-    gfx::bindFramebuffer(sceneFbo);
-    gfx::viewport(0, 0, width, height);
-    gfx::setState({});
-    gfx::clearColor(scene.background.x, scene.background.y, scene.background.z, 1);
-    gfx::clearDepth();
-
     assignLights(view, camera, aspect);
-    depthPrepass(viewProj);
+    const bool useAO = !reflection && settings.ambientOcclusion && aoBlurred.id;
+    if (!reflection) {
+        depthPrepass(viewProj);
+        if (useAO) {
+            ssaoPass(camera, aspect);
+            gfx::bindFramebuffer(sceneFbo);
+            gfx::viewport(0, 0, width, height);
+        }
+    }
 
     gfx::useProgram(sceneProgram);
     gfx::setMat4(sceneProgram, "uViewProj", viewProj.data());
-    gfx::setVec2(sceneProgram, "uScreen", static_cast<float>(width), static_cast<float>(height));
+    const float fog[4] = {scene.fogColor.x, scene.fogColor.y, scene.fogColor.z,
+                          std::isfinite(scene.fogDensity) ? std::max(scene.fogDensity, 0.0f) : 0.0f};
+    gfx::setVec4(sceneProgram, "uFog", fog);
+    gfx::setFloat(sceneProgram, "uFogFalloff", std::isfinite(scene.fogHeightFalloff) ? scene.fogHeightFalloff : 0.0f);
+    gfx::setVec2(sceneProgram, "uScreen", static_cast<float>(reflection ? reflectColor.width : width),
+                 static_cast<float>(reflection ? reflectColor.height : height));
     gfx::setVec2(sceneProgram, "uSliceRange", camera.nearPlane,
                  static_cast<float>(kClusterZ) / std::log(camera.farPlane / camera.nearPlane));
     gfx::setInt(sceneProgram, "uClusterRanges", 11);
@@ -428,14 +429,87 @@ void Renderer::Impl::renderFrame(const Scene& scene, const Camera& requested, co
         gfx::setMat4(sceneProgram, "uShadowMatrix", shadows.matrices[0].data(),
                      static_cast<int>(shadows.matrices.size()));
     gfx::setFloat(sceneProgram, "uEnvironmentIntensity", scene.environmentIntensity);
+    // The mirror pass must not sample its own target, so it gets a white texture instead.
+    const bool mirror = !reflection && haveReflection;
+    gfx::setInt(sceneProgram, "uReflection", 13);
+    gfx::setInt(sceneProgram, "uAO", 14);
+    gfx::bindTexture(13, mirror ? reflectColor : white);
+    gfx::bindTexture(14, useAO ? aoBlurred : white);
+    gfx::setInt(sceneProgram, "uHasReflection", mirror ? 1 : 0);
+    gfx::setInt(sceneProgram, "uClip", reflection ? 1 : 0);
+    gfx::setFloat(sceneProgram, "uClipY", scene.reflectionHeight);
+    gfx::setFloat(sceneProgram, "uAoDirect", useAO ? 0.45f : 0.0f);
+
     const Frustum frustum(viewProj);
     drawItems(opaque, frustum, false);
     if (env && scene.drawSky) {
         drawSky(*env, view, proj, scene.environmentIntensity);
         gfx::useProgram(sceneProgram);
-        // The sky pass used unit 0; material binding restores it per draw.
     }
     drawItems(blended, frustum, true);
+}
+
+void Renderer::Impl::renderReflection(const Scene& scene, const Camera& camera, float aspect) {
+    haveReflection = false;
+    const float plane = scene.reflectionHeight;
+    if (!scene.planarReflection || !std::isfinite(plane) || camera.position.y <= plane + 0.01f) return;
+    const int w = std::max(width / 2, 1), h = std::max(height / 2, 1);
+    if (!reflectColor.id || reflectColor.width != w || reflectColor.height != h) {
+        gfx::destroy(reflectFbo);
+        gfx::destroy(reflectColor);
+        gfx::destroy(reflectDepth);
+        gfx::TextureDesc d;
+        d.width = w;
+        d.height = h;
+        d.format = gfx::Format::RGBA16F;
+        d.mips = 0;
+        d.filter = gfx::Filter::Trilinear;
+        reflectColor = gfx::createTexture(d);
+        d.format = gfx::Format::Depth24;
+        d.mips = 1;
+        d.filter = gfx::Filter::Nearest;
+        reflectDepth = gfx::createTexture(d);
+        reflectFbo = gfx::createFramebuffer();
+        gfx::attachColor(reflectFbo, reflectColor);
+        gfx::attachDepth(reflectFbo, reflectDepth);
+        if (!gfx::isComplete(reflectFbo)) {
+            detail::logError("cannot create the reflection target");
+            return;
+        }
+    }
+    // Same camera, flipped through the plane. Its picture is upside down, and the shader flips it back.
+    Camera mirrored = camera;
+    mirrored.position.y = 2 * plane - camera.position.y;
+    mirrored.target.y = 2 * plane - camera.target.y;
+    const Mat4 view = Mat4::lookAt(mirrored.position, mirrored.target, mirrored.up);
+    const Mat4 proj = Mat4::perspective(mirrored.fovY, aspect, mirrored.nearPlane, mirrored.farPlane);
+    gfx::bindFramebuffer(reflectFbo);
+    gfx::viewport(0, 0, w, h);
+    gfx::setState({});
+    gfx::clearColor(scene.background.x, scene.background.y, scene.background.z, 1);
+    gfx::clearDepth();
+    drawView(scene, mirrored, view, proj, true);
+    gfx::generateMips(reflectColor);
+    haveReflection = true;
+}
+
+void Renderer::Impl::renderFrame(const Scene& scene, const Camera& requested, const gfx::Framebuffer* target,
+                                 std::uint32_t external) {
+    const Camera camera = sanitized(requested);
+    const float aspect = static_cast<float>(width) / static_cast<float>(height);
+    const Mat4 view = Mat4::lookAt(camera.position, camera.target, camera.up);
+    const Mat4 proj = Mat4::perspective(camera.fovY, aspect, camera.nearPlane, camera.farPlane);
+    collectDraws(scene, camera);
+    renderShadows(scene, camera, aspect);
+    uploadLights(scene); // after the shadows, which assign layers to lights
+    renderReflection(scene, camera, aspect);
+
+    gfx::bindFramebuffer(sceneFbo);
+    gfx::viewport(0, 0, width, height);
+    gfx::setState({});
+    gfx::clearColor(scene.background.x, scene.background.y, scene.background.z, 1);
+    gfx::clearDepth();
+    drawView(scene, camera, view, proj, false);
 
     const auto now = std::chrono::steady_clock::now();
     const float seconds = std::clamp(std::chrono::duration<float>(now - lastFrame).count(), 0.0f, 0.25f);

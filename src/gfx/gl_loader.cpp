@@ -26,8 +26,7 @@ namespace {
 void* platformProc(const char* name) {
     void* p = wglGetProcAddress(name);
     const auto v = reinterpret_cast<std::intptr_t>(p);
-    // Some drivers return 1, 2, 3 or -1 instead of null. OpenGL 1.1 entry points
-    // are only exported by opengl32.dll itself.
+    // Some drivers return 1, 2, 3 or -1 instead of null. GL 1.1 functions only come from opengl32.dll.
     if (v >= -1 && v <= 3) {
         static void* module = LoadLibraryA("opengl32.dll");
         p = module ? GetProcAddress(module, name) : nullptr;

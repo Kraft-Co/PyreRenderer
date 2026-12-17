@@ -58,7 +58,7 @@ struct DrawItem {
     float distance;
 };
 
-/// Slots are never reused, so a stale handle simply finds nothing.
+/// Slots are never reused, so an old handle finds nothing.
 template <class T> struct Pool {
     std::vector<std::unique_ptr<T>> items;
     std::uint32_t add(T value) {
@@ -103,6 +103,13 @@ struct Renderer::Impl {
     gfx::VertexArray emptyVao;
     gfx::Program sceneProgram;
 
+    // Ambient occlusion and planar reflection
+    gfx::Program ssaoProgram, aoBlurProgram;
+    gfx::Texture aoRaw, aoBlurred;
+    gfx::Framebuffer reflectFbo;
+    gfx::Texture reflectColor, reflectDepth;
+    bool haveReflection = false;
+
     // Post processing
     gfx::Program luminanceProgram, adaptProgram, downsampleProgram, upsampleProgram, tonemapProgram, fxaaProgram;
     gfx::Framebuffer postFbo;
@@ -139,6 +146,9 @@ struct Renderer::Impl {
     void assignLights(const Mat4& view, const Camera& camera, float aspect);
     void depthPrepass(const Mat4& viewProj);
     void collectDraws(const Scene& scene, const Camera& camera);
+    void drawView(const Scene& scene, const Camera& camera, const Mat4& view, const Mat4& proj, bool reflection);
+    void renderReflection(const Scene& scene, const Camera& camera, float aspect);
+    void ssaoPass(const Camera& camera, float aspect);
     void renderFrame(const Scene& scene, const Camera& camera, const gfx::Framebuffer* target,
                      std::uint32_t external);
     void drawItems(const std::vector<DrawItem>& items, const Frustum& frustum, bool blendedPass);

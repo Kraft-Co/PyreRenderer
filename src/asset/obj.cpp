@@ -244,7 +244,7 @@ bool loadOBJ(const std::string& path, Model& out, std::string& error) {
         Primitive& p = g.primitive;
         if (p.indices.empty()) continue;
         if (g.missingNormals) {
-            // Smooth over positions, so UV seams do not show up as creases.
+            // Average over positions so UV seams are not creases.
             std::map<long long, Vec3> sum;
             for (std::size_t i = 0; i + 2 < p.indices.size(); i += 3) {
                 const Vec3 a = p.vertices[p.indices[i]].position;

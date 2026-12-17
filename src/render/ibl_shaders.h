@@ -66,7 +66,7 @@ void main() {
         float r = sqrt(xi.y), phi = 2.0 * PI * xi.x;
         float z = sqrt(max(1.0 - xi.y, 0.0));
         vec3 L = frame * vec3(r * cos(phi), r * sin(phi), z);
-        // A blurrier mip for samples that stand for a larger solid angle.
+        // Wide-angle samples read blurrier mips.
         float solid = PI / (float(SAMPLES) * max(z, 0.01));
         float texel = 4.0 * PI / (6.0 * uSourceSize * uSourceSize);
         sum += textureLod(uSource, L, max(0.5 * log2(solid / texel) + 1.0, 0.0)).rgb;

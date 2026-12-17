@@ -102,7 +102,7 @@ void Renderer::Impl::renderShadows(const Scene& scene, const Camera& camera, flo
     if (!settings.shadows) return;
     gfx::useProgram(shadowProgram);
     gfx::setInt(shadowProgram, "uBaseColorMap", 0);
-    // Uploads leave other textures on unit 0; WebGL rejects a draw whose sampler type differs.
+    // Uploads leave random textures on unit 0, and WebGL refuses a draw with the wrong sampler type.
     gfx::bindTexture(0, white);
 
     Bounds casters;
@@ -133,8 +133,7 @@ void Renderer::Impl::renderShadows(const Scene& scene, const Camera& camera, flo
         for (int c = 0; c < kCascades; ++c) {
             const float t = static_cast<float>(c + 1) / kCascades;
             const float split = 0.75f * zNear * std::pow(zFar / zNear, t) + 0.25f * (zNear + (zFar - zNear) * t);
-            // The smallest sphere around this slice of the frustum: its size does not change
-            // as the camera turns, which keeps shadow edges still.
+            // Fit a sphere around the slice. Its size ignores camera rotation, so shadow edges do not shimmer.
             float center = 0.5f * (previous + split) * (1 + k2);
             center = std::min(center, split);
             const float radius =
@@ -196,7 +195,7 @@ void Renderer::Impl::renderShadows(const Scene& scene, const Camera& camera, flo
             const PointLight& l = scene.pointLights[r.index];
             static constexpr Vec3 axis[6] = {{1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}, {0, 0, 1}, {0, 0, -1}};
             static constexpr Vec3 up[6] = {{0, 1, 0}, {0, 1, 0}, {0, 0, 1}, {0, 0, 1}, {0, 1, 0}, {0, 1, 0}};
-            // Slightly wider than 90 degrees so the filter has texels past the face edge.
+            // A bit over 90 degrees, so filtering has texels beyond the face edge.
             const float half = 1.0f + 8.0f / static_cast<float>(size);
             shadows.point[r.index] = {first, 2 * half / static_cast<float>(size)};
             for (int face = 0; face < 6; ++face) {

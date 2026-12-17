@@ -30,6 +30,9 @@ struct RenderSettings {
     float adaptationSpeed = 2.0f;
     float bloomStrength = 0.05f;   // 0 turns bloom off
     bool fxaa = true;
+    bool ambientOcclusion = true;  // darkens creases and contact points
+    float aoRadius = 0.6f;         // world units
+    float aoIntensity = 1.0f;
 };
 
 /// Numbers about the last frame.
