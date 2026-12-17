@@ -11,6 +11,7 @@ __declspec(dllimport) void* __stdcall wglGetProcAddress(const char* name);
 extern "C" void* eglGetProcAddress(const char* name);
 #else
 #include <dlfcn.h>
+#include <initializer_list>
 #endif
 
 namespace pyre::gfx::gl {
