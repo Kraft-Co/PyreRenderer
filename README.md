@@ -7,12 +7,17 @@ on WebGL 2 from the same code.
 No third-party code at all: the OpenGL loader, the math, the JSON, glTF, OBJ, PNG, JPEG,
 HDR and DEFLATE readers are all part of the library.
 
-![Courtyard scene with sun shadows and 256 point lights](docs/screenshots/courtyard.png)
+![A neon street at night, lit by hundreds of coloured lights](docs/screenshots/showcase_neon.png)
 
 | | |
 |---|---|
-| ![Sun, spot and point light shadows](docs/screenshots/shadows.png) | ![Grid of metallic and rough spheres](docs/screenshots/materials.png) |
-| ![Model viewer showing a bronze lantern](docs/screenshots/viewer.png) | ![The same courtyard running in a web browser](docs/screenshots/web.png) |
+| ![Chrome, gold, copper, ceramic and lacquer knots on a glossy floor](docs/screenshots/showcase_knots.png) | ![A field of glowing lanterns at dusk](docs/screenshots/showcase_lanterns.png) |
+| ![Courtyard with sun shadows and 256 point lights](docs/screenshots/courtyard.png) | ![Sun, spot and point light shadows](docs/screenshots/shadows.png) |
+
+| | |
+|---|---|
+| ![Grid of metallic and rough spheres](docs/screenshots/materials.png) | ![Model viewer showing a bronze lantern](docs/screenshots/viewer.png) |
+| ![The courtyard running in a web browser](docs/screenshots/web.png) | |
 
 ## Features
 
@@ -83,6 +88,7 @@ Then open <http://localhost:8000/>.
 | `materials` | Metallic and roughness grid |
 | `shadows` | Sun, spot and point light shadows |
 | `sponza` | A courtyard (generated, not the Crytek model) with many moving lights; `L` toggles them |
+| `showcase [neon\|knots\|lanterns]` | Three scenes made to look good: a neon street, polished metals, a lantern field |
 | `clear` | The smallest program |
 
 Drag to orbit, right-drag to pan, scroll to zoom, `H` hides the readout, `Esc` quits.
