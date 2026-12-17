@@ -4,3 +4,5 @@
 *.hdr binary
 *.glb binary
 *.bin binary
+*.rgba binary
+*.f32 binary

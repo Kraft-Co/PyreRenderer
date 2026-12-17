@@ -72,7 +72,7 @@ void main() {
 }
 )glsl";
 
-// The tone curve is Krzysztof Narkowicz's published (CC0) fit to the ACES filmic transform.
+// The tone curve is Krzysztof Narkowicz's published fit to the ACES filmic transform.
 constexpr const char* kTonemapFS = R"glsl(
 in vec2 vUV;
 uniform sampler2D uScene;

@@ -13,5 +13,5 @@ Windows GDI+ (`tools/decode_jpeg_refs.ps1`), used as an independent reference.
 **Published methods.** The code follows public specifications (Khronos glTF 2.0, PNG,
 RFC 1950/1951, ITU T.81, Radiance RGBE) and well known graphics literature (GGX,
 height-correlated Smith visibility, split-sum image based lighting, clustered shading,
-FXAA). The tone curve uses the five constants of Krzysztof Narkowicz's ACES filmic fit,
-which the author released as CC0.
+FXAA). The tone curve uses the five published constants of Krzysztof Narkowicz's ACES
+filmic fit.
