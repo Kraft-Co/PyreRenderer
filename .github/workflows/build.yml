@@ -9,9 +9,6 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
-      - name: Install GL headers
-        if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y libgl-dev
       - run: cmake -B build -DCMAKE_BUILD_TYPE=Release -DPYRE_WERROR=ON
       - run: cmake --build build --config Release --parallel
       # Hosted runners have no OpenGL 3.3 context, so render tests report "skipped".

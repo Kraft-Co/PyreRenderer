@@ -226,6 +226,7 @@ void Renderer::Impl::uploadLights(const Scene& scene) {
     const auto add = [this](Vec3 position, float range, Vec3 color, bool spot, Vec3 direction, float cosOuter,
                             float coneScale, ShadowRef shadow) {
         if (lightTexels.size() >= kPerRow * kRows * kFloats) return;
+        if (!std::isfinite(position.x + position.y + position.z + range)) return;
         lightTexels.insert(lightTexels.end(), {position.x, position.y, position.z, range, color.x, color.y, color.z,
                                                spot ? 1.0f : 0.0f, direction.x, direction.y, direction.z,
                                                static_cast<float>(shadow.layer), cosOuter, coneScale,
@@ -337,8 +338,27 @@ void Renderer::Impl::drawItems(const std::vector<DrawItem>& items, const Frustum
     }
 }
 
-void Renderer::Impl::renderFrame(const Scene& scene, const Camera& camera, const gfx::Framebuffer* target,
+namespace {
+bool finite(Vec3 v) { return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z); }
+
+// Nonsense from the application must not turn into NaNs that index arrays.
+Camera sanitized(Camera c) {
+    const Camera fallback;
+    if (!finite(c.position) || !finite(c.target) || !finite(c.up)) {
+        c.position = fallback.position;
+        c.target = fallback.target;
+        c.up = fallback.up;
+    }
+    c.fovY = std::isfinite(c.fovY) ? std::clamp(c.fovY, 0.01f, 3.0f) : fallback.fovY;
+    c.nearPlane = std::isfinite(c.nearPlane) ? std::max(c.nearPlane, 1e-4f) : fallback.nearPlane;
+    c.farPlane = std::isfinite(c.farPlane) ? std::max(c.farPlane, c.nearPlane * 1.01f) : c.nearPlane * 1000;
+    return c;
+}
+} // namespace
+
+void Renderer::Impl::renderFrame(const Scene& scene, const Camera& requested, const gfx::Framebuffer* target,
                                  std::uint32_t external) {
+    const Camera camera = sanitized(requested);
     const float aspect = static_cast<float>(width) / static_cast<float>(height);
     const Mat4 view = Mat4::lookAt(camera.position, camera.target, camera.up);
     const Mat4 proj = Mat4::perspective(camera.fovY, aspect, camera.nearPlane, camera.farPlane);

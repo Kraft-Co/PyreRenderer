@@ -210,6 +210,12 @@ struct Loader {
         if (!comps || !componentBytes(componentType) || n < 0 || n > kMaxElements) return fail("bad accessor");
         const bool normalized = a["normalized"].boolean();
         count = static_cast<std::size_t>(n);
+        if (!a["bufferView"].isNull()) { // refuse a huge count before allocating for it
+            std::span<const std::uint8_t> bytes;
+            long long stride = 0;
+            if (!view(a["bufferView"].index(), bytes, stride)) return false;
+            if (count > bytes.size()) return fail("accessor is outside its bufferView");
+        }
         values.assign(count * static_cast<std::size_t>(comps), 0.0);
         if (!a["bufferView"].isNull()) {
             std::span<const std::uint8_t> bytes;
