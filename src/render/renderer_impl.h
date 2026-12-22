@@ -71,6 +71,16 @@ template <class T> struct Pool {
     }
 };
 
+/// Opaque items that share a mesh part, material values and winding: one instanced draw.
+struct Batch {
+    const GpuPrimitive* primitive;
+    const MaterialDesc* material;
+    bool mirrored;
+    std::size_t begin, end; // range in `opaque`
+    std::size_t first = 0;  // first matrix in the instance buffer
+    std::uint32_t visible = 0;
+};
+
 struct Renderer::Impl {
     bool ok = false;
     int width = 0, height = 0;
@@ -129,6 +139,9 @@ struct Renderer::Impl {
     gfx::VertexArray textVao;
 
     std::vector<DrawItem> opaque, blended;
+    std::vector<Batch> batches;
+    std::vector<Mat4> instanceData;
+    gfx::Buffer instances;
 
     gfx::Program buildProgram(const char* name, const char* vs, const char* fs, const std::string& defines = {});
     bool createPrograms();
@@ -146,6 +159,8 @@ struct Renderer::Impl {
     void assignLights(const Mat4& view, const Camera& camera, float aspect);
     void depthPrepass(const Mat4& viewProj);
     void collectDraws(const Scene& scene, const Camera& camera);
+    void cullBatches(const Frustum& frustum);
+    void drawBatch(const Batch& batch);
     void drawView(const Scene& scene, const Camera& camera, const Mat4& view, const Mat4& proj, bool reflection);
     void renderReflection(const Scene& scene, const Camera& camera, float aspect);
     void ssaoPass(const Camera& camera, float aspect);

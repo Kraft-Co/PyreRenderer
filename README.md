@@ -36,12 +36,12 @@ Laptop RTX 3060, 1920x1080, vsync off, with sun shadows and ambient occlusion:
 | Courtyard, no point lights | 2.2 ms |
 | Courtyard, 256 point lights | 3.0 ms |
 | Courtyard, 1024 point lights | 5.2 ms |
-| Neon street (5600 draw calls, mirror pass, 400 lights) | 6.4 ms |
+| Neon street (1800 draw calls, mirror pass, 400 lights) | 5.2 ms |
 
 Try it: `sponza --benchmark 600 --size 1920x1080 --lights 256`.
 
-In a browser the street scene is slower, about 22 ms at 1080p, because it makes so many draw
-calls. The other examples run at the screen's refresh rate.
+Repeated objects are drawn with instancing. In a browser the street scene is still the
+heaviest one; the other examples run at the screen's refresh rate.
 
 ## Building
 

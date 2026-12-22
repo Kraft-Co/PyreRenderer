@@ -442,6 +442,31 @@ void clearDepth() {
     gl::Clear(gl::DEPTH_BUFFER_BIT);
 }
 
+void streamBuffer(Buffer& b, const void* data, std::size_t size) {
+    if (!b.id) {
+        gl::GenBuffers(1, &b.id);
+        b.kind = BufferKind::Vertex;
+    }
+    b.size = size;
+    gl::BindVertexArray(0);
+    gl::BindBuffer(gl::ARRAY_BUFFER, b.id);
+    gl::BufferData(gl::ARRAY_BUFFER, static_cast<gl::Sizeiptr>(size), data, gl::DYNAMIC_DRAW);
+}
+
+void drawInstanced(const VertexArray& v, std::uint32_t indexCount, const Buffer& matrices, std::size_t first,
+                   std::uint32_t instances) {
+    gl::BindVertexArray(v.id);
+    gl::BindBuffer(gl::ARRAY_BUFFER, matrices.id);
+    for (gl::Uint column = 0; column < 4; ++column) {
+        gl::EnableVertexAttribArray(5 + column);
+        gl::VertexAttribPointer(5 + column, 4, gl::FLOAT_, 0, 64,
+                                reinterpret_cast<const void*>(first * 64 + column * 16));
+        gl::VertexAttribDivisor(5 + column, 1);
+    }
+    gl::DrawElementsInstanced(gl::TRIANGLES, static_cast<gl::Sizei>(indexCount), gl::UNSIGNED_INT, nullptr,
+                              static_cast<gl::Sizei>(instances));
+}
+
 void drawIndexed(const VertexArray& v, std::uint32_t indexCount, std::uint32_t firstIndex) {
     gl::BindVertexArray(v.id);
     gl::DrawElements(gl::TRIANGLES, static_cast<gl::Sizei>(indexCount), gl::UNSIGNED_INT,

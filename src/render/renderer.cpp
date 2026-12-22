@@ -4,6 +4,8 @@
 #include <cctype>
 #include <chrono>
 #include <cmath>
+#include <functional>
+#include <tuple>
 #include <map>
 
 #include "core/file.h"
@@ -180,6 +182,35 @@ void Renderer::Impl::destroyMesh(std::uint32_t id) {
     meshes.remove(id);
 }
 
+namespace {
+bool isMirrored(const Mat4& m) { return dot(cross(m[0].xyz(), m[1].xyz()), m[2].xyz()) < 0.0f; }
+
+// Everything bindMaterial reads, so materials with equal values can share a draw.
+auto materialKey(const MaterialDesc& m) {
+    return std::make_tuple(m.baseColor.x, m.baseColor.y, m.baseColor.z, m.baseColor.w, m.metallic, m.roughness,
+                           m.emissive.x, m.emissive.y, m.emissive.z, m.normalScale, m.occlusionStrength,
+                           m.baseColorMap.id, m.metallicRoughnessMap.id, m.normalMap.id, m.occlusionMap.id,
+                           m.emissiveMap.id, m.alphaMode, m.alphaCutoff, m.doubleSided, m.planarReflection);
+}
+} // namespace
+
+void Renderer::Impl::cullBatches(const Frustum& frustum) {
+    instanceData.clear();
+    for (Batch& b : batches) {
+        b.first = instanceData.size();
+        for (std::size_t i = b.begin; i < b.end; ++i)
+            if (frustum.intersects(opaque[i].bounds)) instanceData.push_back(opaque[i].model);
+        b.visible = static_cast<std::uint32_t>(instanceData.size() - b.first);
+    }
+    if (!instanceData.empty())
+        gfx::streamBuffer(instances, instanceData.data(), instanceData.size() * sizeof(Mat4));
+}
+
+void Renderer::Impl::drawBatch(const Batch& b) {
+    gfx::drawInstanced(b.primitive->vao, b.primitive->indexCount, instances, b.first, b.visible);
+    ++stats.drawCalls;
+}
+
 void Renderer::Impl::collectDraws(const Scene& scene, const Camera& camera) {
     opaque.clear();
     blended.clear();
@@ -195,8 +226,21 @@ void Renderer::Impl::collectDraws(const Scene& scene, const Camera& camera) {
             (mat->alphaMode == AlphaMode::Blend ? blended : opaque).push_back(item);
         }
     }
-    std::sort(opaque.begin(), opaque.end(),
-              [](const DrawItem& a, const DrawItem& b) { return a.distance < b.distance; });
+    const auto order = [](const DrawItem& a, const DrawItem& b) {
+        if (a.primitive != b.primitive) return std::less<const GpuPrimitive*>()(a.primitive, b.primitive);
+        const bool ma = isMirrored(a.model), mb = isMirrored(b.model);
+        if (ma != mb) return mb;
+        return a.material != b.material && materialKey(*a.material) < materialKey(*b.material);
+    };
+    std::sort(opaque.begin(), opaque.end(), order);
+    batches.clear();
+    for (std::size_t i = 0; i < opaque.size(); ++i) {
+        if (!batches.empty() && !order(opaque[batches.back().begin], opaque[i])) {
+            batches.back().end = i + 1;
+            continue;
+        }
+        batches.push_back({opaque[i].primitive, opaque[i].material, isMirrored(opaque[i].model), i, i + 1});
+    }
     std::sort(blended.begin(), blended.end(),
               [](const DrawItem& a, const DrawItem& b) { return a.distance > b.distance; });
 }
@@ -300,40 +344,45 @@ void Renderer::Impl::depthPrepass(const Mat4& viewProj) {
     gfx::bindTexture(0, white);
     gfx::setMat4(shadowProgram, "uViewProj", viewProj.data());
     const Frustum frustum(viewProj);
-    for (const DrawItem& item : opaque) {
-        const MaterialDesc& mat = *item.material;
-        if (mat.alphaMode == AlphaMode::Mask || !frustum.intersects(item.bounds)) continue;
-        const Vec3 x = item.model[0].xyz(), y = item.model[1].xyz(), z = item.model[2].xyz();
-        const bool mirrored = dot(cross(x, y), z) < 0.0f;
+    cullBatches(frustum);
+    for (const Batch& batch : batches) {
+        const MaterialDesc& mat = *batch.material;
+        if (mat.alphaMode == AlphaMode::Mask || !batch.visible) continue;
         gfx::State state;
         state.depth = gfx::DepthTest::Less;
-        state.cull = mat.doubleSided ? gfx::Cull::None : mirrored ? gfx::Cull::Front : gfx::Cull::Back;
+        state.cull = mat.doubleSided ? gfx::Cull::None : batch.mirrored ? gfx::Cull::Front : gfx::Cull::Back;
         gfx::setState(state);
         gfx::setFloat(shadowProgram, "uAlphaCutoff", -1.0f);
-        gfx::setMat4(shadowProgram, "uModel", item.model.data());
-        gfx::drawIndexed(item.primitive->vao, item.primitive->indexCount);
-        ++stats.drawCalls;
+        drawBatch(batch);
     }
 }
 
 void Renderer::Impl::drawItems(const std::vector<DrawItem>& items, const Frustum& frustum, bool blendedPass) {
-    for (const DrawItem& item : items) {
-        if (!frustum.intersects(item.bounds)) continue;
-        const MaterialDesc& mat = *item.material;
+    const auto setUp = [&](const MaterialDesc& mat, bool mirrored) {
         gfx::State state;
         state.depth = gfx::DepthTest::LessEqual;
         state.depthWrite = !blendedPass;
         state.blend = blendedPass ? gfx::Blend::Alpha : gfx::Blend::Off;
-        const Vec3 x = item.model[0].xyz(), y = item.model[1].xyz(), z = item.model[2].xyz();
-        const bool mirrored = dot(cross(x, y), z) < 0.0f; // flips the winding
         state.cull = mat.doubleSided ? gfx::Cull::None : mirrored ? gfx::Cull::Front : gfx::Cull::Back;
         gfx::setState(state);
-        gfx::setMat4(sceneProgram, "uModel", item.model.data());
-        const Mat4 n = transpose(inverse(item.model));
-        const float n3[9] = {n[0].x, n[0].y, n[0].z, n[1].x, n[1].y, n[1].z, n[2].x, n[2].y, n[2].z};
-        gfx::setMat3(sceneProgram, "uNormalMatrix", n3);
         bindMaterial(mat);
-        gfx::drawIndexed(item.primitive->vao, item.primitive->indexCount);
+    };
+    if (!blendedPass) {
+        cullBatches(frustum);
+        for (const Batch& b : batches) {
+            if (!b.visible) continue;
+            setUp(*b.material, b.mirrored);
+            drawBatch(b);
+            stats.triangles += static_cast<int>(b.primitive->indexCount / 3 * b.visible);
+        }
+        return;
+    }
+    // Blended surfaces keep their back to front order, one copy at a time.
+    for (const DrawItem& item : items) {
+        if (!frustum.intersects(item.bounds)) continue;
+        setUp(*item.material, isMirrored(item.model));
+        gfx::streamBuffer(instances, item.model.data(), sizeof(Mat4));
+        gfx::drawInstanced(item.primitive->vao, item.primitive->indexCount, instances, 0, 1);
         ++stats.drawCalls;
         stats.triangles += static_cast<int>(item.primitive->indexCount / 3);
     }
@@ -534,6 +583,7 @@ void Renderer::Impl::release() {
     gfx::destroy(textVertices);
     gfx::destroy(textIndices);
     gfx::destroy(emptyVao);
+    gfx::destroy(instances);
     gfx::destroy(timer);
     releaseShadows();
 }

@@ -128,6 +128,12 @@ void getViewport(int out[4]);
 void setState(const State& s);
 void clearColor(float r, float g, float b, float a);
 void clearDepth();
+/// Replaces the whole contents of a dynamic vertex buffer, growing it as needed.
+void streamBuffer(Buffer& b, const void* data, std::size_t size);
+/// Draws `instances` copies. Attributes 5..8 take one column-major 4x4 matrix per copy,
+/// read from `matrices` starting at matrix number `first`.
+void drawInstanced(const VertexArray& v, std::uint32_t indexCount, const Buffer& matrices, std::size_t first,
+                   std::uint32_t instances);
 void drawIndexed(const VertexArray& v, std::uint32_t indexCount, std::uint32_t firstIndex = 0);
 void drawFullscreen(const VertexArray& emptyVao);
 void readPixelsRGBA8(int x, int y, int width, int height, std::uint8_t* out);

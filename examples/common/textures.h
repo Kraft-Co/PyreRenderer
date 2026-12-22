@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstdint>
 #include <random>
+#include <string>
 #include <vector>
 
 #include <pyre/renderer.h>
@@ -129,41 +130,54 @@ inline Facade facade(pyre::Renderer& r, int variant, unsigned seed) {
             r.createTexture(size, size, glow.rgba.data(), pyre::ColorSpace::SRGB)};
 }
 
-/// A sign face with blocky made-up lettering, glowing on a dark panel.
+/// 5x7 capitals, one row per byte, left pixel in bit 4.
+inline const std::uint8_t* letter(char c) {
+    static const std::uint8_t rows[26][7] = {
+        {14, 17, 17, 31, 17, 17, 17}, {30, 17, 17, 30, 17, 17, 30}, {14, 17, 16, 16, 16, 17, 14},
+        {30, 17, 17, 17, 17, 17, 30}, {31, 16, 16, 30, 16, 16, 31}, {31, 16, 16, 30, 16, 16, 16},
+        {14, 17, 16, 23, 17, 17, 15}, {17, 17, 17, 31, 17, 17, 17}, {14, 4, 4, 4, 4, 4, 14},
+        {7, 2, 2, 2, 2, 18, 12},      {17, 18, 20, 24, 20, 18, 17}, {16, 16, 16, 16, 16, 16, 31},
+        {17, 27, 21, 21, 17, 17, 17}, {17, 25, 25, 21, 19, 19, 17}, {14, 17, 17, 17, 17, 17, 14},
+        {30, 17, 17, 30, 16, 16, 16}, {14, 17, 17, 17, 21, 18, 13}, {30, 17, 17, 30, 20, 18, 17},
+        {15, 16, 16, 14, 1, 1, 30},   {31, 4, 4, 4, 4, 4, 4},       {17, 17, 17, 17, 17, 17, 14},
+        {17, 17, 17, 17, 17, 10, 4},  {17, 17, 17, 21, 21, 27, 17}, {17, 17, 10, 4, 10, 17, 17},
+        {17, 17, 10, 4, 4, 4, 4},     {31, 1, 2, 4, 8, 16, 31}};
+    return c >= 'A' && c <= 'Z' ? rows[c - 'A'] : nullptr;
+}
+
+/// A neon shop sign: a word in glowing tube letters inside a frame.
 inline pyre::TextureHandle sign(pyre::Renderer& r, int w, int h, pyre::Vec3 color, unsigned seed, bool vertical) {
+    static const char* const tall[] = {"HOTEL", "RAMEN", "BAR", "DINER", "CAFE", "PAWN", "SUSHI", "SAUNA", "CLUB"};
+    static const char* const wide[] = {"NOODLES", "ARCADE", "KARAOKE", "PHARMACY", "TATTOO", "CLINIC",
+                                       "RECORDS", "REPAIRS", "OPEN LATE", "DUMPLINGS"};
     Pixels p(w, h);
     Random rnd(seed);
+    const std::string word = vertical ? tall[rnd.index(9)] : wide[rnd.index(10)];
     p.rect(0, 0, w, h, {0.02f, 0.02f, 0.03f});
-    const int border = std::max(w, h) / 40 + 2;
-    for (int i = 0; i < border; ++i) {
-        for (int x = i; x < w - i; ++x) {
-            p.set(x, i, color);
-            p.set(x, h - 1 - i, color);
-        }
-        for (int y = i; y < h - i; ++y) {
-            p.set(i, y, color);
-            p.set(w - 1 - i, y, color);
-        }
+    for (int i = 2; i < 4; ++i) {
+        p.rect(i, i, w - i, i + 1, color);
+        p.rect(i, h - 1 - i, w - i, h - i, color);
+        p.rect(i, i, i + 1, h - i, color);
+        p.rect(w - 1 - i, i, w - i, h - i, color);
     }
-    const int glyphs = vertical ? 4 : 5;
-    const int cell = vertical ? (h - 4 * border) / glyphs : (w - 4 * border) / glyphs;
-    const int thick = std::max(cell / 9, 2);
-    for (int g = 0; g < glyphs; ++g) {
-        const int gx = vertical ? (w - cell) / 2 : 2 * border + g * cell + cell / 8;
-        const int gy = vertical ? 2 * border + g * cell + cell / 8 : (h - cell) / 2;
-        const int size = cell * 3 / 4;
-        // Strokes on a 3x3 lattice of anchor points, a bit like brush characters.
-        const int strokes = 3 + rnd.index(3);
-        for (int s = 0; s < strokes; ++s) {
-            const int ax = rnd.index(3), ay = rnd.index(3);
-            const bool horizontal = rnd.next() < 0.5f;
-            const int len = 1 + rnd.index(2);
-            for (int t = 0; t <= len * size / 2; ++t) {
-                const int x = gx + ax * size / 2 + (horizontal ? t : 0);
-                const int y = gy + ay * size / 2 + (horizontal ? 0 : t);
-                p.rect(x, y, x + thick, y + thick, color);
+    const int n = static_cast<int>(word.size());
+    // Largest dot size that fits: letters are 5x7 dots with a gap between them.
+    const int dot = std::max(1, vertical ? std::min((w - 16) / 5, (h - 16) / (8 * n))
+                                         : std::min((w - 16) / (6 * n), (h - 16) / 7));
+    const int left = vertical ? (w - 5 * dot) / 2 : (w - (6 * n - 1) * dot) / 2;
+    const int top = vertical ? (h - (8 * n - 1) * dot) / 2 : (h - 7 * dot) / 2;
+    const pyre::Vec3 core = color * 0.55f + pyre::Vec3{0.45f, 0.45f, 0.45f};
+    for (int i = 0; i < n; ++i) {
+        const std::uint8_t* rows = letter(word[static_cast<std::size_t>(i)]);
+        if (!rows) continue;
+        const int x0 = left + (vertical ? 0 : 6 * dot * i), y0 = top + (vertical ? 8 * dot * i : 0);
+        for (int y = 0; y < 7; ++y)
+            for (int x = 0; x < 5; ++x) {
+                if (!(rows[y] & (16 >> x))) continue;
+                const int px = x0 + x * dot, py = y0 + y * dot;
+                p.rect(px, py, px + dot, py + dot, color);
+                if (dot > 3) p.rect(px + 1, py + 1, px + dot - 1, py + dot - 1, core);
             }
-        }
     }
     return r.createTexture(w, h, p.rgba.data(), pyre::ColorSpace::SRGB);
 }

@@ -49,7 +49,7 @@ void signs(Kit& k, float side, float z, float depth, float podium, float frontX)
         const float h = rnd.range(3.2f, 6.2f), w = h * 0.3f;
         MaterialDesc m;
         m.baseColor = {0, 0, 0, 1};
-        m.emissiveMap = textures::sign(k.r, 64, 256, colour, static_cast<unsigned>(rnd.index(100000)), true);
+        m.emissiveMap = textures::sign(k.r, 128, 512, colour, static_cast<unsigned>(rnd.index(100000)), true);
         m.emissive = {2.0f, 2.0f, 2.0f};
         m.doubleSided = true;
         const float y = rnd.range(4.5f, 17.0f);
@@ -64,7 +64,7 @@ void signs(Kit& k, float side, float z, float depth, float podium, float frontX)
         const float w = rnd.range(4.5f, std::min(depth - 1.0f, 8.5f)), h = w * 0.22f;
         MaterialDesc m;
         m.baseColor = {0, 0, 0, 1};
-        m.emissiveMap = textures::sign(k.r, 256, 64, colour, static_cast<unsigned>(rnd.index(100000)), false);
+        m.emissiveMap = textures::sign(k.r, 512, 128, colour, static_cast<unsigned>(rnd.index(100000)), false);
         m.emissive = {2.0f, 2.0f, 2.0f};
         m.doubleSided = true;
         const float zz = z - depth * 0.5f;

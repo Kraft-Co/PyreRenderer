@@ -14,13 +14,13 @@ layout(location = 3) in vec2 aUV;
 layout(location = 4) in vec4 aColor;
 invariant gl_Position;
 uniform mat4 uViewProj;
-uniform mat4 uModel;
+layout(location = 5) in mat4 aModel;
 out vec2 vUV;
 out float vAlpha;
 void main() {
     vUV = aUV;
     vAlpha = aColor.a;
-    gl_Position = uViewProj * (uModel * vec4(aPosition, 1.0));
+    gl_Position = uViewProj * (aModel * vec4(aPosition, 1.0));
 }
 )glsl";
 
@@ -75,9 +75,10 @@ void Renderer::Impl::drawShadowView(const gfx::Texture& target, int layer, const
     gfx::clearDepth();
     gfx::setMat4(shadowProgram, "uViewProj", viewProj.data());
     const Frustum frustum(viewProj);
-    for (const DrawItem& item : opaque) {
-        if (!frustum.intersects(item.bounds)) continue;
-        const MaterialDesc& mat = *item.material;
+    cullBatches(frustum);
+    for (const Batch& batch : batches) {
+        if (!batch.visible) continue;
+        const MaterialDesc& mat = *batch.material;
         gfx::State state;
         state.depth = gfx::DepthTest::LessEqual;
         state.cull = mat.doubleSided ? gfx::Cull::None : gfx::Cull::Back;
@@ -91,9 +92,7 @@ void Renderer::Impl::drawShadowView(const gfx::Texture& target, int layer, const
             gfx::bindTexture(0, t ? *t : white);
             gfx::setFloat(shadowProgram, "uAlpha", mat.baseColor.w);
         }
-        gfx::setMat4(shadowProgram, "uModel", item.model.data());
-        gfx::drawIndexed(item.primitive->vao, item.primitive->indexCount);
-        ++stats.drawCalls;
+        drawBatch(batch);
     }
 }
 

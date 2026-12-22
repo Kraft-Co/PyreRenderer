@@ -39,7 +39,7 @@ mat3 basis(vec3 n) {
 vec3 sampleGGX(vec2 xi, float alpha) {
     float phi = 2.0 * PI * xi.x;
     float c = sqrt((1.0 - xi.y) / (1.0 + (alpha * alpha - 1.0) * xi.y));
-    float s = sqrt(1.0 - c * c);
+    float s = sqrt(max(1.0 - c * c, 0.0)); // rounding can push c above 1
     return vec3(s * cos(phi), s * sin(phi), c);
 }
 )glsl";
@@ -128,7 +128,7 @@ void main() {
         float gv = NdotL * sqrt(NdotV * NdotV * (1.0 - a2) + a2);
         float gl = NdotV * sqrt(NdotL * NdotL * (1.0 - a2) + a2);
         float g = 0.5 / max(gv + gl, 1e-6) * 4.0 * NdotL * VdotH / NdotH;
-        float f = pow(1.0 - VdotH, 5.0);
+        float f = pow(max(1.0 - VdotH, 0.0), 5.0);
         sum += vec2((1.0 - f) * g, f * g);
     }
     oColor = vec4(sum / float(SAMPLES), 0.0, 1.0);

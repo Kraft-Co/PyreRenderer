@@ -20,18 +20,20 @@ layout(location = 3) in vec2 aUV;
 layout(location = 4) in vec4 aColor;
 invariant gl_Position; // must match the depth pre-pass exactly
 uniform mat4 uViewProj;
-uniform mat4 uModel;
-uniform mat3 uNormalMatrix;
+layout(location = 5) in mat4 aModel;
 out vec3 vWorld;
 out vec3 vNormal;
 out vec4 vTangent;
 out vec2 vUV;
 out vec4 vColor;
 void main() {
-    vec4 world = uModel * vec4(aPosition, 1.0);
+    vec4 world = aModel * vec4(aPosition, 1.0);
     vWorld = world.xyz;
-    vNormal = uNormalMatrix * aNormal;
-    vTangent = vec4(mat3(uModel) * aTangent.xyz, aTangent.w);
+    // Cofactors are the inverse transpose times the determinant; its sign matters for mirrored models.
+    mat3 m = mat3(aModel);
+    mat3 cof = mat3(cross(m[1], m[2]), cross(m[2], m[0]), cross(m[0], m[1]));
+    vNormal = (cof * aNormal) * sign(dot(m[0], cof[0]));
+    vTangent = vec4(m * aTangent.xyz, aTangent.w);
     vUV = aUV;
     vColor = aColor;
     gl_Position = uViewProj * world;

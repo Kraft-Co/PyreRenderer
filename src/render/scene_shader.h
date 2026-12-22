@@ -77,7 +77,7 @@ vec3 brdf(Surface s, vec3 L, vec3 radiance) {
     float gv = NdotL * sqrt(s.NdotV * s.NdotV * (1.0 - a2) + a2);
     float gl = s.NdotV * sqrt(NdotL * NdotL * (1.0 - a2) + a2);
     float Vis = 0.5 / max(gv + gl, 1e-5);
-    vec3 F = s.f0 + (1.0 - s.f0) * pow(1.0 - VdotH, 5.0);
+    vec3 F = s.f0 + (1.0 - s.f0) * pow(max(1.0 - VdotH, 0.0), 5.0);
     return ((1.0 - F) * s.diffuse / PI + F * D * Vis) * radiance * NdotL;
 }
 
@@ -161,7 +161,7 @@ vec3 punctualLight(Surface s, vec3 geometric, int index) {
 vec3 environmentLight(Surface s) {
     vec2 ab = texture(uBrdfLut, vec2(s.NdotV, s.roughness)).rg;
     vec3 fresnel = max(vec3(1.0 - s.roughness), s.f0) - s.f0;
-    vec3 kS = s.f0 + fresnel * pow(1.0 - s.NdotV, 5.0);
+    vec3 kS = s.f0 + fresnel * pow(max(1.0 - s.NdotV, 0.0), 5.0);
     vec3 single = kS * ab.x + ab.y;
     float missing = 1.0 - (ab.x + ab.y);
     vec3 average = s.f0 + (1.0 - s.f0) / 21.0;
@@ -233,7 +233,7 @@ void main() {
         vec2 uv = vec2(gl_FragCoord.x / uScreen.x, 1.0 - gl_FragCoord.y / uScreen.y);
         uv += (N.xz - geometric.xz) * 0.08;
         vec3 mirror = textureLod(uReflection, uv, s.roughness * 5.0).rgb;
-        float fresnel = 0.04 + 0.96 * pow(1.0 - s.NdotV, 5.0);
+        float fresnel = 0.04 + 0.96 * pow(max(1.0 - s.NdotV, 0.0), 5.0);
         float glossy = 1.0 - smoothstep(0.08, 0.6, s.roughness);
         color += mirror * fresnel * glossy * uReflectivity;
     }
@@ -243,7 +243,8 @@ void main() {
         float amount = 1.0 - exp(-length(vWorld - uCameraPos) * uFog.w * exp(-height * uFogFalloff));
         color = mix(color, uFog.rgb, amount);
     }
-    oColor = vec4(color, base.a);
+    // Sharp highlights can exceed what a half float holds; WebGL turns that into infinity.
+    oColor = vec4(min(color, vec3(2000.0)), base.a);
 }
 )glsl";
 

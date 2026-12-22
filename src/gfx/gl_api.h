@@ -103,6 +103,8 @@ constexpr Enum TIME_ELAPSED = 0x88BF, QUERY_RESULT = 0x8866, QUERY_RESULT_AVAILA
     X(true, void, DrawArrays, (Enum, Int, Sizei))                                                   \
     X(true, void, DrawBuffers, (Sizei, const Enum*))                                                \
     X(true, void, DrawElements, (Enum, Sizei, Enum, const void*))                                   \
+    X(true, void, DrawElementsInstanced, (Enum, Sizei, Enum, const void*, Sizei))                   \
+    X(true, void, VertexAttribDivisor, (Uint, Uint))                                                \
     X(true, void, Enable, (Enum))                                                                   \
     X(true, void, EnableVertexAttribArray, (Uint))                                                  \
     X(true, void, EndQuery, (Enum))                                                                 \
