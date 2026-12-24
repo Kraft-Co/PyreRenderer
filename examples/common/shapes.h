@@ -118,7 +118,7 @@ inline pyre::MeshHandle cylinder(pyre::Renderer& r, float radius, float height, 
     }
     for (std::uint32_t i = 0; i < static_cast<std::uint32_t>(segments); ++i) {
         const std::uint32_t a = i * 2;
-        for (const std::uint32_t k : {a, a + 1, a + 2, a + 2, a + 1, a + 3}) idx.push_back(k);
+        for (const std::uint32_t k : {a, a + 2, a + 1, a + 2, a + 3, a + 1}) idx.push_back(k);
     }
     const auto centre = static_cast<std::uint32_t>(v.size());
     pyre::Vertex top;
@@ -131,7 +131,7 @@ inline pyre::MeshHandle cylinder(pyre::Renderer& r, float radius, float height, 
         v.push_back(p);
     }
     for (std::uint32_t i = 0; i < static_cast<std::uint32_t>(segments); ++i)
-        for (const std::uint32_t k : {centre, centre + 2 + i, centre + 1 + i}) idx.push_back(k);
+        for (const std::uint32_t k : {centre, centre + 1 + i, centre + 2 + i}) idx.push_back(k);
     return r.createMesh(v, idx);
 }
 
