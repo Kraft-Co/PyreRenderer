@@ -29,14 +29,15 @@ and OpenGL itself.
 
 ## Speed
 
-Laptop RTX 3060, 1920x1080, vsync off, with sun shadows and ambient occlusion:
+Laptop RTX 3060, 1920x1080, vsync off, with sun shadows and ambient occlusion. These vary a
+fair bit with what else the PC is doing:
 
 | Scene | Frame time |
 |---|---|
 | Courtyard, no point lights | 2.2 ms |
-| Courtyard, 256 point lights | 3.0 ms |
-| Courtyard, 1024 point lights | 5.2 ms |
-| Neon street (1800 draw calls, mirror pass, 400 lights) | 5.2 ms |
+| Courtyard, 256 point lights | 3 to 3.5 ms |
+| Courtyard, 1024 point lights | 5 to 6 ms |
+| Neon street (1800 draw calls, mirror pass, 400 lights) | 5 to 8 ms |
 
 Try it: `sponza --benchmark 600 --size 1920x1080 --lights 256`.
 
